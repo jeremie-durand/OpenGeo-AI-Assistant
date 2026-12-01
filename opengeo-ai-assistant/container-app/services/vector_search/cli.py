@@ -6,6 +6,7 @@ Usage (inside the backend container):
     python -m services.vector_search.cli status
     python -m services.vector_search.cli evaluate [--questions FILE]
     python -m services.vector_search.cli embed-features [--batch N]
+        [--source FILE --out FILE]   (Parquet: input file and contract file)
 """
 
 import argparse
@@ -24,6 +25,7 @@ from .features.settings import FeatureSettings
 from .index import VectorIndex
 from .settings import (
     BACKEND_HTTP,
+    BACKEND_PARQUET,
     BACKEND_POSTGRES,
     MODE_EXTERNAL,
     VectorSearchSettings,
@@ -121,7 +123,33 @@ HTTP_REFUSED = (
 )
 
 
-def _feature_embedder(settings: FeatureSettings, batch: int) -> Any:
+def _parquet_job(
+    store: VectorSearchSettings,
+    embedder: Any,
+    batch: int,
+    source: Optional[str],
+    out: Optional[str],
+) -> Any:
+    """Return the Parquet job: --source is required, --out defaults to the store."""
+    target = out or (None if store.remote else store.location)
+    if target and "://" in target:
+        raise feature_embed.EmbedError("--out must be a local file path.")
+    if not source or not target:
+        raise feature_embed.EmbedError(
+            "Parquet needs --source (raw features) and --out (a local contract file; "
+            "defaults to a local VECTOR_FEATURES_URL)."
+        )
+    return feature_embed.ParquetFeatureEmbedder(
+        source, target, embedder, store.model, batch
+    )
+
+
+def _feature_embedder(
+    settings: FeatureSettings,
+    batch: int,
+    source: Optional[str] = None,
+    out: Optional[str] = None,
+) -> Any:
     """Return the embedding job for the configured feature store."""
     store = settings.store
     if store is None:
@@ -141,6 +169,8 @@ def _feature_embedder(settings: FeatureSettings, batch: int) -> Any:
         return feature_embed.PostgresFeatureEmbedder(
             store.url, embedder, store.model, batch
         )
+    if store.backend == BACKEND_PARQUET:
+        return _parquet_job(store, embedder, batch, source, out)
     raise feature_embed.EmbedError(
         f"Embedding features is not supported for the {store.backend} backend."
     )
@@ -153,10 +183,17 @@ async def embed_features(job: Any) -> int:
     return 0
 
 
-def run_embed_features(batch: int, settings: Optional[FeatureSettings] = None) -> int:
+def run_embed_features(
+    batch: int,
+    settings: Optional[FeatureSettings] = None,
+    source: Optional[str] = None,
+    out: Optional[str] = None,
+) -> int:
     """Build the job from *settings* (or the environment) and run it."""
     try:
-        job = _feature_embedder(settings or FeatureSettings.from_env(), batch)
+        job = _feature_embedder(
+            settings or FeatureSettings.from_env(), batch, source, out
+        )
         return asyncio.run(embed_features(job))
     except feature_embed.EmbedError as exc:
         print(str(exc), file=sys.stderr)
@@ -192,9 +229,11 @@ def main(
     embed_parser.add_argument(
         "--batch", type=int, default=feature_embed.DEFAULT_BATCH, help="rows per batch"
     )
+    embed_parser.add_argument("--source", help="Parquet: the raw features file")
+    embed_parser.add_argument("--out", help="Parquet: the contract file to write")
     args = parser.parse_args(argv)
     if args.command == "embed-features":
-        return run_embed_features(max(args.batch, 1))
+        return run_embed_features(max(args.batch, 1), source=args.source, out=args.out)
     index = factory()
     if args.command == "build":
         return asyncio.run(build(index))

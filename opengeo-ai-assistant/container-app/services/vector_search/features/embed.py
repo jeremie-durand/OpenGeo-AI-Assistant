@@ -240,3 +240,218 @@ class PostgresFeatureEmbedder:
             sorted(gone),
         )
         return len(gone)
+
+
+PARQUET_TABLE_DDL = """
+CREATE TABLE features (
+    id VARCHAR, layer VARCHAR, text VARCHAR, embedding FLOAT[], geom BLOB,
+    datetime VARCHAR, properties VARCHAR,
+    minx DOUBLE, miny DOUBLE, maxx DOUBLE, maxy DOUBLE,
+    content_hash VARCHAR, model VARCHAR
+)
+"""
+OPTIONAL_SOURCE_COLUMNS = ("datetime", "properties")
+REQUIRED_SOURCE_COLUMNS = ("id", "layer", "text", "geom")
+
+
+def _sql_literal(value: str) -> str:
+    """Quote *value* as a SQL string literal."""
+    return "'" + value.replace("'", "''") + "'"
+
+
+class ParquetFeatureEmbedder:
+    """Writes the contract file `out` from an input file of raw features.
+
+    The input needs `id, layer, text, geom` (WKB) and may have `datetime` and
+    `properties`. Embeddings of unchanged rows are copied from an existing
+    `out` inside DuckDB (never loaded into Python); rows are staged in an
+    on-disk DuckDB file, and the new file replaces `out` atomically.
+    Duplicate (layer, id) rows are skipped with a warning.
+    """
+
+    def __init__(
+        self,
+        source: str,
+        out: str,
+        embedder: Embedder,
+        model: str,
+        batch: int = DEFAULT_BATCH,
+    ) -> None:
+        self._source = source
+        self._out = out
+        self._embedder = embedder
+        self._model = model
+        self._batch = batch
+        self._stage = f"{out}.building.duckdb"
+
+    def _clean_stage(self) -> None:
+        """Remove a staging database and its write-ahead log, if any."""
+        import os
+
+        for path in (self._stage, f"{self._stage}.wal"):
+            if os.path.exists(path):
+                os.remove(path)
+
+    async def run(self) -> EmbedReport:
+        """Embed new and changed rows and rewrite the contract file."""
+        import asyncio
+
+        import duckdb
+
+        self._clean_stage()
+        try:
+            report = EmbedReport()
+            with duckdb.connect(self._stage) as staging:
+                staging.execute(PARQUET_TABLE_DDL)
+                previous = await asyncio.to_thread(self._previous, staging)
+                cursor = staging.cursor().execute(self._select(staging))
+                seen = await self._copy_batches(cursor, staging, previous, report)
+                await asyncio.to_thread(self._finish, staging, bool(previous))
+            report.removed = len(set(previous) - seen)
+            return report
+        finally:
+            self._clean_stage()
+
+    def _previous(self, staging: Any) -> Dict[Key, str]:
+        """Load the old file's vectors into the stage; return only the hashes."""
+        import os
+
+        if not os.path.exists(self._out):
+            return {}
+        staging.execute(
+            "CREATE TABLE previous AS SELECT layer, id, content_hash, embedding "
+            f"FROM read_parquet({_sql_literal(self._out)})"
+        )
+        rows = staging.execute(
+            "SELECT layer, id, content_hash FROM previous"
+        ).fetchall()
+        return {(r[0], r[1]): r[2] for r in rows}
+
+    def _select(self, connection: Any) -> str:
+        """Return the source query, naming missing optional columns NULL."""
+        source = f"read_parquet({_sql_literal(self._source)})"
+        described = connection.execute(f"DESCRIBE SELECT * FROM {source}").fetchall()
+        columns = {row[0] for row in described}
+        missing = [name for name in REQUIRED_SOURCE_COLUMNS if name not in columns]
+        if missing:
+            raise EmbedError(
+                f"The source file is missing the columns: {', '.join(missing)}."
+            )
+        optional = [
+            f"CAST({name} AS VARCHAR)" if name in columns else "NULL"
+            for name in OPTIONAL_SOURCE_COLUMNS
+        ]
+        return (
+            "SELECT CAST(layer AS VARCHAR), CAST(id AS VARCHAR), text, geom, "
+            f"{', '.join(optional)} FROM {source} ORDER BY 1, 2"
+        )
+
+    async def _copy_batches(
+        self,
+        cursor: Any,
+        staging: Any,
+        previous: Dict[Key, str],
+        report: EmbedReport,
+    ) -> set:
+        """Embed and stage the source in batches; return every key seen.
+
+        Unchanged rows are staged without a vector; `_finish` copies theirs
+        from the previous file inside DuckDB.
+        """
+        seen: set = set()
+        while True:
+            rows = cursor.fetchmany(self._batch)
+            if not rows:
+                return seen
+            usable: Dict[Key, Tuple[Sequence[Any], Any]] = {}
+            for row in rows:
+                key = (row[0], row[1])
+                if key in seen:
+                    logger.warning(f"[FS] skipped duplicate {key[0]}/{key[1]}")
+                    continue
+                seen.add(key)
+                geometry = self._geometry(row)
+                if geometry is not None:
+                    usable[key] = (row, geometry)
+            fresh = {
+                key: vector
+                for key, _, vector in await embed_changed(
+                    self._embedder,
+                    self._model,
+                    [(key, row[2]) for key, (row, _) in usable.items()],
+                    previous,
+                    report,
+                )
+            }
+            staged = [
+                self._row(row, geometry, fresh.get(key))
+                for key, (row, geometry) in usable.items()
+            ]
+            if staged:
+                staging.executemany(
+                    f"INSERT INTO features VALUES ({', '.join('?' * 13)})", staged
+                )
+
+    @staticmethod
+    def _geometry(row: Sequence[Any]) -> Any:
+        """Return the row's geometry, or None (logged) when it is unusable."""
+        from .contract import parse_geometry
+
+        geometry = parse_geometry(row[3])
+        if geometry is None:
+            logger.warning(f"[FS] skipped {row[0]}/{row[1]}: unusable geometry")
+        return geometry
+
+    def _row(
+        self, row: Sequence[Any], geometry: Any, vector: Optional[List[float]]
+    ) -> Tuple[Any, ...]:
+        """Return the staged contract row (no vector yet when unchanged)."""
+        layer, feature_id, text, geom, when, properties = row
+        minx, miny, maxx, maxy = geometry.bounds
+        return (
+            feature_id,
+            layer,
+            text,
+            vector,
+            bytes(geom),
+            when,
+            properties,
+            minx,
+            miny,
+            maxx,
+            maxy,
+            content_hash(self._model, text or ""),
+            self._model,
+        )
+
+    def _finish(self, staging: Any, has_previous: bool) -> None:
+        """Copy reused vectors, then export and swap the file in."""
+        import os
+        import tempfile
+
+        if has_previous:
+            staging.execute(
+                "UPDATE features SET embedding = previous.embedding FROM previous "
+                "WHERE features.embedding IS NULL AND features.layer = previous.layer "
+                "AND features.id = previous.id"
+            )
+        empty = staging.execute(
+            "SELECT count(*) FROM features "
+            "WHERE embedding IS NULL OR len(embedding) = 0"
+        ).fetchone()[0]
+        if empty:
+            raise EmbedError(
+                f"{empty} rows have no embedding (the previous file is damaged); "
+                "delete it and run again to embed every row."
+            )
+        directory = os.path.dirname(os.path.abspath(self._out))
+        handle, temp_path = tempfile.mkstemp(suffix=".parquet", dir=directory)
+        os.close(handle)
+        try:
+            staging.execute(
+                f"COPY features TO {_sql_literal(temp_path)} (FORMAT parquet)"
+            )
+            os.replace(temp_path, self._out)
+        finally:
+            if os.path.exists(temp_path):
+                os.remove(temp_path)
