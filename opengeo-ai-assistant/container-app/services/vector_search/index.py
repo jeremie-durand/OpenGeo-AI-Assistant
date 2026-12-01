@@ -20,7 +20,7 @@ from .backends.base import (
     VectorBackend,
 )
 from .documents import SOURCE_PRIVATE_STAC, CollectionDocument
-from .embedders import Embedder, create_embedder
+from .embedders import Embedder, shared_embedder
 from .settings import (
     BACKEND_HTTP,
     BACKEND_MONGODB,
@@ -167,7 +167,7 @@ class VectorIndex:
         if self._backend is None:
             self._backend = create_backend(self.settings)
         if self._embedder is None:
-            self._embedder = create_embedder(self.settings)
+            self._embedder = shared_embedder(self.settings)
 
     async def _dimension(self) -> Optional[int]:
         """Return the embedder's dimension, or None without an embedder."""
