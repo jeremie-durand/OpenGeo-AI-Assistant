@@ -135,9 +135,12 @@ def same_server(base: str, href: Optional[str]) -> Optional[str]:
     """
     if not href:
         return None
-    resolved = urljoin(f"{base.rstrip('/')}/", href)
-    scheme, host, port, path = _server(resolved)
-    base_scheme, base_host, base_port, base_path = _server(base)
+    try:
+        resolved = urljoin(f"{base.rstrip('/')}/", href)
+        scheme, host, port, path = _server(resolved)
+        base_scheme, base_host, base_port, base_path = _server(base)
+    except ValueError:
+        return None
     if scheme not in DEFAULT_PORTS or (scheme, host, port) != (
         base_scheme,
         base_host,

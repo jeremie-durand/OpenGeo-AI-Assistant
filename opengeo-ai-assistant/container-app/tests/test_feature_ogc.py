@@ -1,6 +1,7 @@
 """OGC API Features client against an in-process stub server."""
 
 import asyncio
+import base64
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 import pytest
@@ -353,7 +354,7 @@ def test_credentials_are_sent_as_auth_and_next_links_kept() -> None:
     assert "user" not in client.base_url
     assert first.has_more and "user" not in first.next_url
     assert second.hits
-    expected = "Basic " + __import__("base64").b64encode(b"user:p@ss").decode()
+    expected = "Basic " + base64.b64encode(b"user:p@ss").decode()
     assert {r["auth"] for r in stub.requests if r["path"].endswith("/items")} == {
         expected
     }
@@ -381,6 +382,9 @@ def test_credentials_are_sent_as_auth_and_next_links_kept() -> None:
         ("https://h/ogc", "http://h/ogc/collections/a/items", None),
         ("https://h/ogc", "ftp://h/ogc/x", None),
         ("https://h/ogc", None, None),
+        ("http://h/ogc", "http://h:abc/ogc/collections/a/items", None),
+        ("http://h/ogc", "http://h:99999/ogc/collections/a/items", None),
+        ("http://h/ogc", "http://[::1/ogc/collections/a/items", None),
         (
             "http://[::1]:8080/ogc",
             "http://[::1]:8080/ogc/collections/a/items",

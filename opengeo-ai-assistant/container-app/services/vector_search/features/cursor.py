@@ -169,7 +169,11 @@ def _structured(payload: Dict[str, Any], offset: int, ogc_url: str) -> Structure
     url = payload.get("u")
     if not ogc_url or not isinstance(url, str):
         raise CursorError("Cursor next link is invalid.")
-    if urlsplit(url).username is not None or same_server(ogc_url, url) != url:
+    try:
+        has_userinfo = urlsplit(url).username is not None
+    except ValueError:
+        raise CursorError("Cursor next link is invalid.") from None
+    if has_userinfo or same_server(ogc_url, url) != url:
         raise CursorError("Cursor next link is not on the configured server.")
     if not _is_items_path(urlsplit(url).path, urlsplit(ogc_url).path):
         raise CursorError("Cursor next link is not an items endpoint.")

@@ -157,3 +157,15 @@ def test_structured_cursor_with_credentialed_server() -> None:
             500,
             LAYERS,
         )
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://features.example.com:abc/ogc/collections/x/items",
+        "https://[::1/ogc/collections/x/items",
+    ],
+)
+def test_malformed_structured_url_is_a_cursor_error(url: str) -> None:
+    with pytest.raises(fc.CursorError):
+        decode(fc.encode_structured(url, 50))
