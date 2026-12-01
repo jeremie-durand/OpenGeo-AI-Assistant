@@ -1,10 +1,21 @@
 """Feature search settings: store resolution, read-only mode, caps and masking."""
 
+import re
+from pathlib import Path
 from typing import Optional
 
 import pytest
 from services.vector_search import settings as vs
 from services.vector_search.features import settings as fs
+
+ENV_EXAMPLE = next(
+    (
+        parent / ".env.example"
+        for parent in Path(__file__).resolve().parents
+        if (parent / ".env.example").exists()
+    ),
+    Path("/nonexistent/.env.example"),
+)
 
 
 def resolve(**env: str) -> fs.FeatureSettings:
@@ -144,3 +155,11 @@ def test_mongodb_cap_matches_the_backend_window() -> None:
     from services.vector_search.backends.mongodb import MAX_TIE_WINDOW
 
     assert fs.MONGODB_MAX_RESULTS == MAX_TIE_WINDOW
+
+
+def test_env_example_documents_every_feature_setting() -> None:
+    if not ENV_EXAMPLE.exists():
+        pytest.skip(".env.example is not available (tests run inside the image)")
+    pattern = r"^#?\s*((?:VECTOR_FEATURES|FEATURE_SEARCH|VECTOR_API)_?[A-Z_]*)="
+    keys = set(re.findall(pattern, ENV_EXAMPLE.read_text(), re.M))
+    assert keys == set(fs.FEATURE_ENV_KEYS)
