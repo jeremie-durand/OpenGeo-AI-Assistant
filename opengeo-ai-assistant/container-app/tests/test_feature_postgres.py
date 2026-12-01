@@ -102,7 +102,12 @@ def test_search_binds_every_filter() -> None:
     hits = run(make(connection).search_features(query))
     sql, args = connection.statements[0]
     assert '"opengeo_search_features"' in sql
-    assert "ORDER BY embedding <=> $1 LIMIT $2 OFFSET $3" in sql
+    assert (
+        "ORDER BY embedding <=> $1 FETCH FIRST ($2::int + $3::int) ROWS WITH TIES) "
+        "AS ranked" in sql
+    )
+    assert "ORDER BY distance, layer, id LIMIT $2 OFFSET $3" in sql
+    assert "WHERE embedding IS NOT NULL AND" in sql
     assert "ST_MakeEnvelope($4, $5, $6, $7, 4326)" in sql
     assert "datetime IS NOT NULL AND datetime >= $8 AND datetime <= $9" in sql
     assert "layer = ANY($10::text[])" in sql
@@ -126,7 +131,7 @@ def test_search_without_filters_is_unconstrained() -> None:
     connection = FakeConnection()
     run(make(connection).search_features(FeatureQuery("q", 5, vector=[1.0])))
     sql, args = connection.statements[0]
-    assert "WHERE geom IS NOT NULL AND TRUE AND TRUE" in sql
+    assert "WHERE embedding IS NOT NULL AND geom IS NOT NULL AND TRUE AND TRUE" in sql
     assert args == ([1.0], 5, 0)
 
 
@@ -281,7 +286,15 @@ def test_integration_feature_view() -> None:
                 "ST_SetSRID(ST_MakePoint(-71.9, 45.4), 4326), "
                 "'2024-04-02T00:00:00Z', '{\"name\": \"A\"}'), "
                 "('2', 'reports', 'fallen tree', '[0,1,0]', "
-                "ST_SetSRID(ST_MakePoint(-60, 50), 4326), NULL, '{}')"
+                "ST_SetSRID(ST_MakePoint(-60, 50), 4326), NULL, '{}'), "
+                "('t3', 'ties', 'same', '[0,0,1]', "
+                "ST_SetSRID(ST_MakePoint(0, 0), 4326), NULL, '{}'), "
+                "('t2', 'ties', 'same', '[0,0,1]', "
+                "ST_SetSRID(ST_MakePoint(0, 0), 4326), NULL, '{}'), "
+                "('t1', 'ties', 'same', '[0,0,1]', "
+                "ST_SetSRID(ST_MakePoint(0, 0), 4326), NULL, '{}'), "
+                "('n', 'ties', 'unembedded', NULL, "
+                "ST_SetSRID(ST_MakePoint(0, 0), 4326), NULL, '{}')"
             )
         try:
             async with backend._connection() as connection:
@@ -313,8 +326,18 @@ def test_integration_feature_view() -> None:
                 )
             )
             assert [h.id for h in dated] == ["1"]
+            pages = [
+                await backend.search_features(
+                    FeatureQuery(
+                        "q", 2, offset=offset, layers=("ties",), vector=[0.0, 0.0, 1.0]
+                    )
+                )
+                for offset in (0, 2)
+            ]
+            ids = [hit.id for page in pages for hit in page]
+            assert ids == ["t1", "t2", "t3"]
             layers = await backend.feature_layers()
-            assert [layer.layer for layer in layers] == ["reports"]
+            assert [layer.layer for layer in layers] == ["reports", "ties"]
         finally:
             async with backend._connection() as connection:
                 await connection.execute("DROP VIEW IF EXISTS opengeo_search_features")

@@ -139,7 +139,13 @@ def feature_temporal_sql(
 
 
 def feature_search_sql(query: FeatureQuery) -> Tuple[str, List[Any]]:
-    """Return the feature similarity SQL and its bound parameters."""
+    """Return the feature similarity SQL and its bound parameters.
+
+    The inner query keeps the plain `ORDER BY distance` shape pgvector needs to
+    use an HNSW/IVFFlat index for the top `offset + k` rows, taking every row
+    tied with the last one (`WITH TIES`); the outer query then applies the
+    (layer, id) tie-break and the offset, so equal scores page without overlap.
+    """
     spatial, spatial_params = feature_spatial_sql(query.bbox, 4)
     next_param = 4 + len(spatial_params)
     temporal, temporal_params = feature_temporal_sql(query.interval, next_param)
@@ -150,11 +156,14 @@ def feature_search_sql(query: FeatureQuery) -> Tuple[str, List[Any]]:
             list(query.layers)
         ]
     sql = (
-        "SELECT layer, id::text AS id, 1 - (embedding <=> $1) / 2 AS score, "
+        "SELECT layer, id, 1 - distance / 2 AS score, geom, properties, datetime "
+        "FROM (SELECT layer, id::text AS id, embedding <=> $1 AS distance, "
         "ST_AsBinary(geom) AS geom, properties, datetime "
         f"FROM {quote_identifier(FEATURE_VIEW)} "
-        f"WHERE {spatial} AND {temporal} AND {layers} "
-        "ORDER BY embedding <=> $1 LIMIT $2 OFFSET $3"
+        f"WHERE embedding IS NOT NULL AND {spatial} AND {temporal} AND {layers} "
+        "ORDER BY embedding <=> $1 "
+        "FETCH FIRST ($2::int + $3::int) ROWS WITH TIES) AS ranked "
+        "ORDER BY distance, layer, id LIMIT $2 OFFSET $3"
     )
     params = [
         query.vector,
