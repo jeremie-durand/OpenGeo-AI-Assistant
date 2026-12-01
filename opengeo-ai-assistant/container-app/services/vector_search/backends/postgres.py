@@ -17,11 +17,19 @@ from typing import (
 )
 
 from ..documents import Interval
+from ..features.contract import (
+    FEATURE_COLUMNS,
+    METHOD_SEMANTIC,
+    FeatureHit,
+    FeatureLayer,
+    make_hit,
+)
 from .base import (
     BackendConfigError,
     BackendHit,
     BackendInfo,
     BackendUnavailableError,
+    FeatureQuery,
     SearchQuery,
     StoredDocument,
     dimension_mismatch,
@@ -38,6 +46,9 @@ VIEW_COLUMNS = (
     "start_datetime",
     "end_datetime",
 )
+FEATURE_VIEW = "opengeo_search_features"
+FEATURE_LAYERS_VIEW = "opengeo_search_feature_layers"
+MAX_LAYERS = 200
 EXTENSIONS = ("vector", "postgis")
 STORED_COLUMNS = (
     "id, title, description, embedding, minx, miny, maxx, maxy, "
@@ -90,6 +101,70 @@ def temporal_sql(interval: Optional[Interval], first_param: int) -> Tuple[str, L
         clauses.append(f"(end_datetime IS NULL OR end_datetime >= ${index})")
         params.append(start)
     return (" AND ".join(clauses) or "TRUE"), params
+
+
+def feature_spatial_sql(bbox: Any, first_param: int) -> Tuple[str, List[Any]]:
+    """Return an exact predicate on feature geometries; NULL never matches."""
+    if bbox is None:
+        return "geom IS NOT NULL", []
+    clauses, params = [], []
+    index = first_param
+    for q_minx, q_maxx in query_lon_ranges(bbox):
+        clauses.append(
+            f"ST_Intersects(geom, ST_MakeEnvelope(${index}, ${index + 1}, "
+            f"${index + 2}, ${index + 3}, 4326))"
+        )
+        params.extend([q_minx, bbox[1], q_maxx, bbox[3]])
+        index += 4
+    return f"(geom IS NOT NULL AND ({' OR '.join(clauses)}))", params
+
+
+def feature_temporal_sql(
+    interval: Optional[Interval], first_param: int
+) -> Tuple[str, List[Any]]:
+    """Return a predicate on the feature `datetime` (undated rows never match)."""
+    if interval is None:
+        return "TRUE", []
+    start, end = interval
+    clauses, params = ["datetime IS NOT NULL"], []
+    index = first_param
+    if start is not None:
+        clauses.append(f"datetime >= ${index}")
+        params.append(start)
+        index += 1
+    if end is not None:
+        clauses.append(f"datetime <= ${index}")
+        params.append(end)
+    return " AND ".join(clauses), params
+
+
+def feature_search_sql(query: FeatureQuery) -> Tuple[str, List[Any]]:
+    """Return the feature similarity SQL and its bound parameters."""
+    spatial, spatial_params = feature_spatial_sql(query.bbox, 4)
+    next_param = 4 + len(spatial_params)
+    temporal, temporal_params = feature_temporal_sql(query.interval, next_param)
+    next_param += len(temporal_params)
+    layers, layer_params = "TRUE", []
+    if query.layers:
+        layers, layer_params = f"layer = ANY(${next_param}::text[])", [
+            list(query.layers)
+        ]
+    sql = (
+        "SELECT layer, id::text AS id, 1 - (embedding <=> $1) / 2 AS score, "
+        "ST_AsBinary(geom) AS geom, properties, datetime "
+        f"FROM {quote_identifier(FEATURE_VIEW)} "
+        f"WHERE {spatial} AND {temporal} AND {layers} "
+        "ORDER BY embedding <=> $1 LIMIT $2 OFFSET $3"
+    )
+    params = [
+        query.vector,
+        query.k,
+        query.offset,
+        *spatial_params,
+        *temporal_params,
+        *layer_params,
+    ]
+    return sql, params
 
 
 class PostgresBackend:
@@ -288,18 +363,12 @@ class PostgresBackend:
     async def _check_view(self, dimension: Optional[int]) -> None:
         """Validate the external view's columns and vector dimension."""
         async with self._connection() as connection:
-            rows = await connection.fetch(
-                "SELECT attname, atttypmod FROM pg_attribute "
-                "WHERE attrelid = to_regclass($1) AND attnum > 0 "
-                "AND NOT attisdropped",
-                EXTERNAL_VIEW,
-            )
-            if not rows:
+            columns = await _relation_columns(connection, EXTERNAL_VIEW)
+            if not columns:
                 raise BackendConfigError(
                     f"The view or table '{EXTERNAL_VIEW}' does not exist. It must "
                     f"expose the columns: {', '.join(VIEW_COLUMNS)}."
                 )
-            columns = {row["attname"]: row["atttypmod"] for row in rows}
             missing = [name for name in VIEW_COLUMNS if name not in columns]
             if missing:
                 raise BackendConfigError(
@@ -312,6 +381,93 @@ class PostgresBackend:
                 )
         if dimension and stored and stored != dimension:
             raise BackendConfigError(dimension_mismatch(stored, dimension))
+
+    async def search_features(self, query: FeatureQuery) -> List[FeatureHit]:
+        """Return up to k features from `offset`, nearest first, read-only."""
+        if query.vector is None:
+            raise BackendConfigError("The PostgreSQL backend needs a query vector.")
+        sql, params = feature_search_sql(query)
+        async with self._connection() as connection:
+            rows = await connection.fetch(sql, *params)
+        hits = (
+            make_hit(
+                row["layer"],
+                row["id"],
+                row["geom"],
+                row["properties"],
+                row["score"],
+                row["datetime"],
+            )
+            for row in rows
+        )
+        return [hit for hit in hits if hit is not None]
+
+    async def check_features(self, dimension: Optional[int]) -> None:
+        """Validate the feature view's columns and vector dimension."""
+        async with self._connection() as connection:
+            columns = await _relation_columns(connection, FEATURE_VIEW)
+            if not columns:
+                raise BackendConfigError(
+                    f"The view or table '{FEATURE_VIEW}' does not exist. It must "
+                    f"expose the columns: {', '.join(FEATURE_COLUMNS)}."
+                )
+            missing = [name for name in FEATURE_COLUMNS if name not in columns]
+            if missing:
+                raise BackendConfigError(
+                    f"'{FEATURE_VIEW}' is missing the columns: {', '.join(missing)}."
+                )
+            stored = columns["embedding"]
+            if stored is None or stored < 1:
+                stored = await connection.fetchval(
+                    "SELECT vector_dims(embedding) FROM "
+                    f"{quote_identifier(FEATURE_VIEW)} LIMIT 1"
+                )
+        if dimension and stored and stored != dimension:
+            raise BackendConfigError(dimension_mismatch(stored, dimension))
+
+    async def feature_layers(self) -> List[FeatureLayer]:
+        """Return the layers, described by the optional layers view if present."""
+        async with self._connection() as connection:
+            described = await _relation_columns(connection, FEATURE_LAYERS_VIEW)
+            if "layer" in described:
+                title = "title" if "title" in described else "NULL AS title"
+                description = (
+                    "description"
+                    if "description" in described
+                    else "NULL AS description"
+                )
+                rows = await connection.fetch(
+                    f"SELECT layer, {title}, {description} FROM "
+                    f"{quote_identifier(FEATURE_LAYERS_VIEW)} ORDER BY layer LIMIT $1",
+                    MAX_LAYERS,
+                )
+            else:
+                rows = await connection.fetch(
+                    "SELECT DISTINCT layer, NULL AS title, NULL AS description "
+                    f"FROM {quote_identifier(FEATURE_VIEW)} ORDER BY layer LIMIT $1",
+                    MAX_LAYERS,
+                )
+        return [
+            FeatureLayer(
+                layer=str(row["layer"]),
+                method=METHOD_SEMANTIC,
+                title=row["title"] or "",
+                description=row["description"] or "",
+            )
+            for row in rows
+            if row["layer"] is not None
+        ]
+
+
+async def _relation_columns(connection: Any, relation: str) -> Dict[str, Any]:
+    """Return {column: atttypmod} of *relation*, or {} when it does not exist."""
+    rows = await connection.fetch(
+        "SELECT attname, atttypmod FROM pg_attribute "
+        "WHERE attrelid = to_regclass($1) AND attnum > 0 "
+        "AND NOT attisdropped",
+        relation,
+    )
+    return {row["attname"]: row["atttypmod"] for row in rows}
 
 
 async def _create_extension(connection: Any, extension: str) -> None:

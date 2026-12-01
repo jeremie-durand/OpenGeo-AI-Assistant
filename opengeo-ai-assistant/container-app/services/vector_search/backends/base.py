@@ -2,9 +2,21 @@
 
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Collection, Dict, List, Optional, Protocol, Sequence, Tuple
+from typing import (
+    TYPE_CHECKING,
+    Collection,
+    Dict,
+    List,
+    Optional,
+    Protocol,
+    Sequence,
+    Tuple,
+)
 
 from ..documents import Bbox, Interval, lon_ranges
+
+if TYPE_CHECKING:
+    from ..features.contract import FeatureHit, FeatureLayer
 
 CONTRACT_COLUMNS = (
     "id",
@@ -39,6 +51,20 @@ class SearchQuery:
     text: str
     k: int
     kind: str = "collections"
+    vector: Optional[List[float]] = None
+    bbox: Optional[Bbox] = None
+    interval: Optional[Interval] = None
+    datetime_text: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class FeatureQuery:
+    """One feature similarity search: rows `offset` to `offset + k` of the ranking."""
+
+    text: str
+    k: int
+    offset: int = 0
+    layers: Tuple[str, ...] = ()
     vector: Optional[List[float]] = None
     bbox: Optional[Bbox] = None
     interval: Optional[Interval] = None
@@ -112,6 +138,22 @@ class VectorBackend(Protocol):
 
     async def check(self, dimension: Optional[int]) -> None:
         """Raise BackendConfigError/BackendUnavailableError when unusable."""
+        ...
+
+
+class FeatureBackend(Protocol):
+    """Read-only similarity search over an integrator's feature contract."""
+
+    async def search_features(self, query: FeatureQuery) -> List["FeatureHit"]:
+        """Return up to `query.k` features from `query.offset`, best first."""
+        ...
+
+    async def check_features(self, dimension: Optional[int]) -> None:
+        """Raise BackendConfigError/BackendUnavailableError when unusable."""
+        ...
+
+    async def feature_layers(self) -> List["FeatureLayer"]:
+        """Return the layers the feature store holds."""
         ...
 
 
