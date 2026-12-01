@@ -120,6 +120,47 @@ def _has_collection_keyword(query_lower: str) -> bool:
     )
 
 
+CLASSIFICATION_JSON_MARKER = "Respond with ONLY valid JSON (no markdown):\n"
+CLASSIFICATION_JSON_SCHEMA = (
+    '{"has_collection": true/false, "collection": "matched concept or null", '
+    '"has_location": true/false, "location": "place name or null"}'
+)
+FEATURE_JSON_SCHEMA = (
+    '{"has_collection": true/false, "collection": "matched concept or null", '
+    '"has_location": true/false, "location": "place name or null", '
+    '"feature_layer": "layer id or null"}'
+)
+MAX_PROMPT_LAYERS = 50
+MAX_LAYER_DESCRIPTION = 150
+
+
+def with_feature_layers(prompt: str, layers: Sequence[Any]) -> str:
+    """Add the integrator's feature layers to the classification prompt.
+
+    Without layers the prompt is returned unchanged, so routing stays as it
+    was before feature search existed.
+    """
+    if not layers or CLASSIFICATION_JSON_MARKER not in prompt:
+        return prompt
+    lines = []
+    for layer in layers[:MAX_PROMPT_LAYERS]:
+        line = f"- {layer.layer}: {layer.title or layer.layer}"
+        if layer.description:
+            line += f" - {layer.description[:MAX_LAYER_DESCRIPTION]}"
+        lines.append(line)
+    block = (
+        "## INTEGRATOR FEATURE LAYERS (the organisation's own map features)\n"
+        + "\n".join(lines)
+        + "\nSet feature_layer to a layer id when the user asks to find or show "
+        "these features (records, reports, parcels...), not satellite imagery. "
+        "Otherwise set it to null.\n\n"
+    )
+    prompt = prompt.replace(
+        CLASSIFICATION_JSON_MARKER, block + CLASSIFICATION_JSON_MARKER
+    )
+    return prompt.replace(CLASSIFICATION_JSON_SCHEMA, FEATURE_JSON_SCHEMA)
+
+
 def _available_feature_layers() -> List[Any]:
     """Return the searchable feature layers, or [] when feature search is off."""
     try:
@@ -225,6 +266,13 @@ Based on the query and context, determine the type:
      * "Parcel ID: 4842\nDataset: bdppad_v03_an_2023_s_20250120\nRecorded attributes: ..."
      * "Feature ID: F-20391\nLayer: cadastre_urban_2024\nAttributes: ..."
    -> Call `query_gis_feature` with the collection and feature_id extracted from the query
+
+7. **FEATURE_SEARCH** - User wants to find the organisation's own map features
+   (reports, parcels, inspection notes...) by topic or by conditions, not one
+   feature by its ID and not satellite imagery
+   - Examples: "find the flood reports near Sherbrooke",
+     "inspection notes mentioning water in basements in 2024"
+   -> Call `search_features` with the question, the layer ids it names and the place
 
 ## CRITICAL RULES
 
@@ -629,6 +677,40 @@ set use_current_location=true to use the last known map viewport/bbox.""",
                 "collection": collection,
                 "feature_id": feature_id,
             }
+        )
+
+    # ========================================================================
+    # TOOL 8: Integrator Feature Search
+    # ========================================================================
+
+    @kernel_function(
+        name="search_features",
+        description=(
+            "Search the organisation's own map features (reports, parcels, "
+            "notes...) by topic or by attribute conditions and draw them on the "
+            "map. Not for a single feature ID and not for satellite imagery."
+        ),
+    )
+    def search_features(
+        self,
+        query: Annotated[str, "The user's question about their features"],
+        layers: Annotated[str, "Comma-separated feature layer ids, or empty"],
+        location: Annotated[str, "The place named in the question, or empty"],
+        session_id: Annotated[str, "The session ID"],
+    ) -> str:
+        """Route the query to integrator feature search."""
+        layer_ids = [name.strip() for name in layers.split(",") if name.strip()]
+        logger.info(f" [TOOL] search_features: layers={layer_ids}")
+        self._pending_action = {
+            "action_type": "feature_search",
+            "original_query": query,
+            "layers": layer_ids,
+            "location": location or None,
+            "needs_stac_search": False,
+            "needs_vision_analysis": False,
+        }
+        return json.dumps(
+            {"status": "routed", "action": "feature_search", "layers": layer_ids}
         )
 
 
@@ -1222,6 +1304,10 @@ class RouterAgent:
         try:
             classification = await self._classify_query_with_llm(query)
 
+            feature_route = self._feature_route_from_llm(query, classification)
+            if feature_route is not None:
+                return feature_route
+
             has_collection = classification.get("has_collection", False)
             detected_collection = classification.get("collection")
             has_location = classification.get("has_location", False)
@@ -1339,6 +1425,26 @@ class RouterAgent:
             "routing_reason": "feature_layer_match",
         }
 
+    def _feature_route_from_llm(
+        self, query: str, classification: Dict[str, Any]
+    ) -> Optional[Dict[str, Any]]:
+        """Return a feature_search action when the LLM picked a known layer."""
+        layer = classification.get("feature_layer")
+        known = {item.layer for item in _available_feature_layers()}
+        if not isinstance(layer, str) or layer not in known:
+            return None
+        logger.info(f" LLM FEATURE ROUTE -> feature_search (layer: {layer})")
+        location = classification.get("location")
+        return {
+            "action_type": "feature_search",
+            "original_query": query,
+            "layers": [layer],
+            "location": location if classification.get("has_location") else None,
+            "needs_stac_search": False,
+            "needs_vision_analysis": False,
+            "routing_reason": "llm_feature_layer",
+        }
+
     async def _classify_query_with_llm(self, query: str) -> Dict[str, Any]:
         """
         Use LLM to semantically classify the query using a structured collection
@@ -1415,6 +1521,9 @@ User asks an educational/factual question.
 
 Respond with ONLY valid JSON (no markdown):
 {{"has_collection": true/false, "collection": "matched concept or null", "has_location": true/false, "location": "place name or null"}}"""
+        classification_prompt = with_feature_layers(
+            classification_prompt, _available_feature_layers()
+        )
 
         try:
             response = await self._llm_client._llm.chat(
