@@ -138,3 +138,9 @@ def test_mongodb_caps_max_results(caplog: pytest.LogCaptureFixture) -> None:
         VECTOR_FEATURES_URL="postgresql://db/geo", FEATURE_SEARCH_MAX_RESULTS="2000"
     )
     assert postgres.max_results == 2000
+
+
+def test_mongodb_cap_matches_the_backend_window() -> None:
+    from services.vector_search.backends.mongodb import MAX_TIE_WINDOW
+
+    assert fs.MONGODB_MAX_RESULTS == MAX_TIE_WINDOW

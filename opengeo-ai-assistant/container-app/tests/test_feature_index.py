@@ -244,3 +244,14 @@ def test_get_feature_index_is_a_singleton() -> None:
     fi.reset_feature_index()
     assert fi.get_feature_index() is fi.get_feature_index()
     fi.reset_feature_index()
+
+
+def test_reasons_never_show_credentials() -> None:
+    index = make(env=STORE_ENV)
+    index.status = fi.STATUS_DEGRADED
+    index.reason = "connect failed: postgresql://user:secret@db:5432/geo (refused)"
+    index.structured_reason = "GET https://ogc.example.com/c?token=abc123 failed"
+    info = index.describe()
+    assert "secret" not in info["reason"] and "db:5432/geo" in info["reason"]
+    assert "abc123" not in info["structured_reason"]
+    assert "ogc.example.com" in info["structured_reason"]

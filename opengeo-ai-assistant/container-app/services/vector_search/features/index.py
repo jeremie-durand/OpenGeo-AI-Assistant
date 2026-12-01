@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import re
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from ..backends.base import (
@@ -11,6 +12,7 @@ from ..backends.base import (
     FeatureQuery,
 )
 from ..embedders import Embedder, shared_embedder
+from ..settings import mask_url
 from .contract import FeatureHits, FeatureLayer
 from .settings import FeatureSettings
 
@@ -21,6 +23,7 @@ STATUS_BUILDING = "building"
 STATUS_READY = "ready"
 STATUS_DEGRADED = "degraded"
 CHECK_INTERVAL_SECONDS = 5 * 60
+URL_RE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s'\"<>]+")
 
 OgcLayerSource = Callable[[], Awaitable[List[FeatureLayer]]]
 
@@ -78,9 +81,9 @@ class FeatureIndex:
         if self.settings.structured_configured:
             info["ogc_url"] = self.settings.display_ogc_url
         if self.reason and self.status != STATUS_READY:
-            info["reason"] = self.reason
+            info["reason"] = scrub_urls(self.reason)
         if self.structured_reason and not self.structured_available:
-            info["structured_reason"] = self.structured_reason
+            info["structured_reason"] = scrub_urls(self.structured_reason)
         return info
 
     def _ensure_components(self) -> None:
@@ -190,6 +193,11 @@ class FeatureIndex:
         if self.status == STATUS_BUILDING:
             return "The feature search index is not ready yet."
         return f"Feature search is degraded: {self.reason or 'unknown reason'}"
+
+
+def scrub_urls(text: str) -> str:
+    """Mask credentials and query values of every URL quoted in *text*."""
+    return URL_RE.sub(lambda match: mask_url(match.group(0)), text)
 
 
 def _reason(exc: BaseException) -> str:
