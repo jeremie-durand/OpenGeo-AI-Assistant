@@ -23,7 +23,12 @@ export interface FeatureCollectionData {
 
 export function isFeatureCollection(value: unknown): value is FeatureCollectionData {
   const data = value as FeatureCollectionData | null;
-  return !!data && data.type === 'FeatureCollection' && Array.isArray(data.features);
+  return (
+    !!data &&
+    data.type === 'FeatureCollection' &&
+    Array.isArray(data.features) &&
+    Array.isArray(data.layers)
+  );
 }
 
 export function layerTitle(layer: string, titles?: Record<string, string>): string {

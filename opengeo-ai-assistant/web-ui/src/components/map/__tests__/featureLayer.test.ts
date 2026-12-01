@@ -121,5 +121,6 @@ describe('feature layer', () => {
     expect(isFeatureCollection(collection)).toBe(true);
     expect(isFeatureCollection({ type: 'Feature' })).toBe(false);
     expect(isFeatureCollection(null)).toBe(false);
+    expect(isFeatureCollection({ type: 'FeatureCollection', features: [] })).toBe(false);
   });
 });

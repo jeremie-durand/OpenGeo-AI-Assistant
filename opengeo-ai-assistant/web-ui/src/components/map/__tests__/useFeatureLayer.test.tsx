@@ -74,6 +74,12 @@ describe('useFeatureLayer', () => {
     expect(layers).toHaveLength(2);
   });
 
+  it('removes the layer on unmount', () => {
+    const { hook, layers, map } = setup({ map_data: page(['1'], null) });
+    hook.unmount();
+    expect(map.removeLayer).toHaveBeenCalledWith(layers[0]);
+  });
+
   it('leaves the view unchanged for an empty collection', () => {
     const { map } = setup({ map_data: page([], null) });
     expect(map.fitBounds).not.toHaveBeenCalled();
@@ -111,6 +117,7 @@ describe('useFeatureLayer', () => {
   });
 
   it('keeps the features and shows an error when loading fails', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const fetchPage = vi.fn(async () => {
       throw new Error('503');
     });
@@ -121,6 +128,8 @@ describe('useFeatureLayer', () => {
     expect(hook.result.current?.error).toBe(true);
     expect(hook.result.current?.label).toBe('Flood reports (1)');
     expect(map.removeLayer).not.toHaveBeenCalledWith(layers[0]);
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
   });
 });
 

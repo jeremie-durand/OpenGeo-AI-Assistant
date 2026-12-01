@@ -90,7 +90,8 @@ export function useFeatureLayer(
             }
           : current
       );
-    } catch {
+    } catch (error) {
+      console.warn('Feature search: the next page could not be loaded', error);
       if (seq !== seqRef.current) return;
       setShown((current) => (current ? { ...current, loading: false, error: true } : current));
     }
