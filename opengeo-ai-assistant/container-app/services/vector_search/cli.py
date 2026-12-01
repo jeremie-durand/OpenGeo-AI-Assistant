@@ -25,6 +25,7 @@ from .features.settings import FeatureSettings
 from .index import VectorIndex
 from .settings import (
     BACKEND_HTTP,
+    BACKEND_MONGODB,
     BACKEND_PARQUET,
     BACKEND_POSTGRES,
     MODE_EXTERNAL,
@@ -171,6 +172,15 @@ def _feature_embedder(
         )
     if store.backend == BACKEND_PARQUET:
         return _parquet_job(store, embedder, batch, source, out)
+    if store.backend == BACKEND_MONGODB:
+        return feature_embed.MongoFeatureEmbedder(
+            store.url,
+            store.mongo_database,
+            store.mongo_collection,
+            embedder,
+            store.model,
+            batch,
+        )
     raise feature_embed.EmbedError(
         f"Embedding features is not supported for the {store.backend} backend."
     )

@@ -216,7 +216,6 @@ def test_report_line() -> None:
     [
         ({}, "VECTOR_FEATURES_URL"),
         ({"VECTOR_FEATURES_URL": "ftp://host/x"}, "VECTOR_FEATURES_URL"),
-        ({"VECTOR_FEATURES_URL": "mongodb://db/geo"}, "not supported"),
         ({"VECTOR_FEATURES_URL": "https://api.example.com/search"}, "embeds its own"),
         (
             {

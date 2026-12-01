@@ -455,3 +455,139 @@ class ParquetFeatureEmbedder:
         finally:
             if os.path.exists(temp_path):
                 os.remove(temp_path)
+
+
+MONGO_PROJECTION = {
+    "_id": 1,
+    "id": 1,
+    "layer": 1,
+    "text": 1,
+    "geom": 1,
+    "content_hash": 1,
+    "model": 1,
+    "minx": 1,
+    "miny": 1,
+    "maxx": 1,
+    "maxy": 1,
+}
+BBOX_FIELDS = ("minx", "miny", "maxx", "maxy")
+
+
+class MongoFeatureEmbedder:
+    """Sets `embedding`, `content_hash`, `model` and the bbox on each document.
+
+    This is an explicit operator action on the integrator's own collection;
+    the running application never writes there. Documents are walked by
+    `_id` in batches (one BSON type of `_id` per collection), only new or
+    changed texts are embedded, and a bbox that no longer matches the
+    geometry is rewritten. A model change re-embeds batch by batch, so
+    searches see both models until the run ends (logged; recreate the
+    Atlas index first when the dimension changes).
+    """
+
+    def __init__(
+        self,
+        url: str,
+        database: str,
+        collection: str,
+        embedder: Embedder,
+        model: str,
+        batch: int = DEFAULT_BATCH,
+        collection_factory: Optional[Callable[[], Any]] = None,
+    ) -> None:
+        self._url = url
+        self._database = database
+        self._collection_name = collection
+        self._embedder = embedder
+        self._model = model
+        self._batch = batch
+        self._factory = collection_factory
+        self._client: Any = None
+        self._warned_model = False
+
+    def _collection(self) -> Any:
+        """Return the feature collection, opening the client when needed."""
+        if self._factory is not None:
+            return self._factory()
+        from pymongo import AsyncMongoClient
+
+        self._client = AsyncMongoClient(self._url, tz_aware=True)
+        return self._client[self._database][self._collection_name]
+
+    async def run(self) -> EmbedReport:
+        """Embed new and changed documents and fill missing bounding boxes."""
+        collection = self._collection()
+        report = EmbedReport()
+        last_id: Any = None
+        try:
+            while True:
+                query = {} if last_id is None else {"_id": {"$gt": last_id}}
+                cursor = collection.find(query, MONGO_PROJECTION).sort("_id", 1)
+                docs = await cursor.limit(self._batch).to_list(length=self._batch)
+                if not docs:
+                    return report
+                await self._embed_batch(collection, docs, report)
+                last_id = docs[-1]["_id"]
+        finally:
+            if self._client is not None:
+                await self._client.close()
+                self._client = None
+
+    async def _embed_batch(
+        self, collection: Any, docs: List[Dict[str, Any]], report: EmbedReport
+    ) -> None:
+        """Embed one batch and write the changed documents."""
+        from pymongo import UpdateOne
+
+        from .contract import parse_geometry
+
+        self._warn_model_change(docs)
+        usable: Dict[Any, Tuple[Dict[str, Any], Any]] = {}
+        for doc in docs:
+            geometry = parse_geometry(doc.get("geom"))
+            if geometry is None:
+                logger.warning(
+                    f"[FS] skipped {doc.get('layer')}/{doc.get('id')}: unusable geometry"
+                )
+                continue
+            usable[doc["_id"]] = (doc, geometry)
+        stored = {
+            key: doc.get("content_hash")
+            for key, (doc, _) in usable.items()
+            if doc.get("content_hash")
+        }
+        rows = [(key, doc.get("text") or "") for key, (doc, _) in usable.items()]
+        written = await embed_changed(self._embedder, self._model, rows, stored, report)
+        updates = []
+        for key, digest, vector in written:
+            doc, geometry = usable[key]
+            fields = {"embedding": vector, "content_hash": digest, "model": self._model}
+            updates.append(
+                UpdateOne({"_id": doc["_id"]}, {"$set": {**fields, **_bbox(geometry)}})
+            )
+        changed = {key for key, _, _ in written}
+        for key, (doc, geometry) in usable.items():
+            box = _bbox(geometry)
+            if key not in changed and any(doc.get(f) != box[f] for f in BBOX_FIELDS):
+                updates.append(UpdateOne({"_id": doc["_id"]}, {"$set": box}))
+        if updates:
+            await collection.bulk_write(updates)
+
+    def _warn_model_change(self, docs: List[Dict[str, Any]]) -> None:
+        """Log once when documents were embedded with another model."""
+        if self._warned_model:
+            return
+        if any(doc.get("model") not in (None, self._model) for doc in docs):
+            self._warned_model = True
+            logger.warning(
+                f"[FS] '{self._collection_name}' holds vectors of another model: "
+                "searches mix both models until this run ends."
+            )
+
+
+def _bbox(geometry: Any) -> Dict[str, float]:
+    """Return the MongoDB bbox fields of *geometry* (full width across 180°)."""
+    minx, miny, maxx, maxy = geometry.bounds
+    if maxx - minx > 180:
+        minx, maxx = -180.0, 180.0
+    return {"minx": minx, "miny": miny, "maxx": maxx, "maxy": maxy}
