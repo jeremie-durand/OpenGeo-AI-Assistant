@@ -3,7 +3,7 @@
 // Pin button relocated to top-left - cleaned up duplicates
 
 import React, { useEffect, useState, useRef } from 'react';
-import { Dataset, API_BASE_URL } from '../services/api';
+import { Dataset, API_BASE_URL, searchFeatures } from '../services/api';
 import { authenticatedFetch } from '../services/authHelper';
 // TileUrlGenerator removed - using backend-only tile URL generation (MPC best practice)
 import { getCollectionVisualization, getCollectionConfig } from '../config/collectionConfig';
@@ -40,6 +40,8 @@ import {
   endPerformanceTracking,
 } from '../utils/renderingLogger';
 import DataLegend from './DataLegend';
+import FeatureLegend from './map/FeatureLegend';
+import { useFeatureLayer } from './map/useFeatureLayer';
 import { useT } from '../i18n/I18nContext';
 
 // Centralized map provider configuration - set to 'leaflet' for open-source, no-auth setup
@@ -145,6 +147,12 @@ const MapView: React.FC<MapViewProps> = ({
   const t = useT();
   const mapRef = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<any>(null);
+  const featureLayer = useFeatureLayer(
+    map,
+    typeof window !== 'undefined' ? window.L : null,
+    lastChatResponse,
+    searchFeatures
+  );
   const [mapLoaded, setMapLoaded] = useState(false);
   const [satelliteData, setSatelliteData] = useState<SatelliteData | null>(null);
   const [currentLayer, setCurrentLayer] = useState<any>(null);
@@ -3141,26 +3149,6 @@ const MapView: React.FC<MapViewProps> = ({
         }
       }
 
-      // If we have map_data GeoJSON, add it as vector data
-      if (lastChatResponse?.map_data?.features && window.L) {
-        console.log('??? MapView: Adding GeoJSON features to Leaflet');
-
-        lastChatResponse.map_data.features.forEach((feature: any) => {
-          const geoJsonLayer = window.L.geoJSON(feature, {
-            style: {
-              fillColor: 'rgba(0, 0, 255, 0.2)',
-              fillOpacity: 0.3,
-              color: 'blue',
-              weight: 2,
-            },
-          });
-
-          geoJsonLayer.addTo(map);
-        });
-
-        console.log('? MapView: Successfully added GeoJSON featu to Leaflet');
-      }
-
       // CRITICAL FIX: DO NOT call updateMapView here!
       // The map view update is ALREADY handled in the useEffect that processes lastChatResponse (line ~1186)
       // Calling updateMapView here with stale satelliteData.bbox causes the map to briefly pan to old coordinates
@@ -5043,6 +5031,7 @@ const MapView: React.FC<MapViewProps> = ({
 
       {/* Data Legend - shown when any visualizable data is displayed */}
       <DataLegend collection={lastCollection || ''} isVisible={showDataLegend && mapLoaded} />
+      <FeatureLegend state={featureLayer} />
 
       {/* Get Started Button - positioned in bottom right */}
     </div>
