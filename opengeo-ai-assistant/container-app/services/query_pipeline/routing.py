@@ -261,7 +261,8 @@ async def route_with_agent(state: QueryState) -> Optional[Dict[str, Any]]:
     """Classify the query with the RouterAgent.
 
     navigate_to and extreme_weather are answered here; the other actions
-    (stac_search, vision_analysis, contextual, hybrid, gis_feature_query)
+    (stac_search, vision_analysis, contextual, hybrid, feature_search,
+    gis_feature_query)
     continue through the pipeline. A router failure leaves router_action None.
     An extreme_weather fall-through leaves router_action set without a
     derived classification.
@@ -361,6 +362,17 @@ async def classify_router_action(state: QueryState) -> None:
                 "needs_vision_analysis": True,
                 "needs_contextual_info": False,
                 "reasoning": "RouterAgent routed to hybrid (STAC + vision)",
+                "router_action": state.router_action,
+            }
+        elif action_type == "feature_search":
+            logger.info("Converting RouterAgent 'feature_search' to classification")
+            state.classification = {
+                "intent_type": "feature",
+                "confidence": 0.95,
+                "needs_satellite_data": False,
+                "needs_vision_analysis": False,
+                "needs_contextual_info": False,
+                "reasoning": "RouterAgent routed to integrator feature search",
                 "router_action": state.router_action,
             }
         elif action_type == "gis_feature_query":

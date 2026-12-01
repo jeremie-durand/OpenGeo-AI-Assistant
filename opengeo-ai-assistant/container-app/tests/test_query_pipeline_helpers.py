@@ -122,3 +122,20 @@ def test_modis_filter_skips_a_view_across_the_antimeridian() -> None:
         "0",
         "1",
     ]
+
+
+def test_feature_search_action_becomes_a_feature_classification() -> None:
+    import asyncio
+
+    from services.query_pipeline.intents import resolve_classification
+    from services.query_pipeline.routing import classify_router_action
+    from services.query_pipeline.state import QueryState
+
+    action = {"action_type": "feature_search", "layers": ["reports"]}
+    state = QueryState(natural_query="flood reports", router_action=action)
+    asyncio.run(classify_router_action(state))
+    assert state.classification["intent_type"] == "feature"
+    assert state.classification["router_action"] is action
+    assert not state.classification["needs_satellite_data"]
+    resolve_classification(state)
+    assert state.intent_type == "feature"
