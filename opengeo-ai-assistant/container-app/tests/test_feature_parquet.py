@@ -152,6 +152,10 @@ def test_bad_geometry_rows_are_dropped(tmp_path: Path) -> None:
     write_features(path, FEATURES[:1], geom_override=b"junk")
     backend = ParquetBackend(str(path), False, str(tmp_path))
     assert search(backend) == []
+    hits = asyncio.run(
+        backend.search_features(FeatureQuery("q", 5, vector=[1.0, 0.0, 0.0]))
+    )
+    assert hits.scanned == 1
 
 
 def test_null_geometry_and_bbox_never_match(tmp_path: Path) -> None:

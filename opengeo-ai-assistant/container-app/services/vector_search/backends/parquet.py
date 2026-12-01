@@ -12,7 +12,7 @@ from ..features.contract import (
     BBOX_COLUMNS,
     FEATURE_COLUMNS,
     METHOD_SEMANTIC,
-    FeatureHit,
+    FeatureHits,
     FeatureLayer,
     make_hit,
 )
@@ -327,7 +327,7 @@ class ParquetBackend:
         if dimension and info.dimension and info.dimension != dimension:
             raise BackendConfigError(dimension_mismatch(info.dimension, dimension))
 
-    async def search_features(self, query: FeatureQuery) -> List[FeatureHit]:
+    async def search_features(self, query: FeatureQuery) -> FeatureHits:
         """Return up to k features from `offset`, by cosine similarity."""
         if query.vector is None:
             raise BackendConfigError("The Parquet backend needs a query vector.")
@@ -335,7 +335,7 @@ class ParquetBackend:
             raise BackendUnavailableError(f"{self.display_location} does not exist.")
         return await self._run(self._search_features, query)
 
-    def _search_features(self, query: FeatureQuery) -> List[FeatureHit]:
+    def _search_features(self, query: FeatureQuery) -> FeatureHits:
         """Blocking feature similarity search."""
         dim = len(query.vector or [])
         spatial, spatial_params = feature_spatial_predicate(query.bbox)
@@ -359,7 +359,7 @@ class ParquetBackend:
         with self._connect() as connection:
             rows = connection.execute(sql, params).fetchall()
         hits = (make_hit(r[0], r[1], r[3], r[4], r[2], r[5]) for r in rows)
-        return [hit for hit in hits if hit is not None]
+        return FeatureHits(hits, scanned=len(rows))
 
     async def check_features(self, dimension: Optional[int]) -> None:
         """Check the feature file's columns and vector dimension."""

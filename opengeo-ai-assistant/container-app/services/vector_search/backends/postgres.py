@@ -20,7 +20,7 @@ from ..documents import Interval
 from ..features.contract import (
     FEATURE_COLUMNS,
     METHOD_SEMANTIC,
-    FeatureHit,
+    FeatureHits,
     FeatureLayer,
     make_hit,
 )
@@ -391,7 +391,7 @@ class PostgresBackend:
         if dimension and stored and stored != dimension:
             raise BackendConfigError(dimension_mismatch(stored, dimension))
 
-    async def search_features(self, query: FeatureQuery) -> List[FeatureHit]:
+    async def search_features(self, query: FeatureQuery) -> FeatureHits:
         """Return up to k features from `offset`, nearest first, read-only."""
         if query.vector is None:
             raise BackendConfigError("The PostgreSQL backend needs a query vector.")
@@ -409,7 +409,7 @@ class PostgresBackend:
             )
             for row in rows
         )
-        return [hit for hit in hits if hit is not None]
+        return FeatureHits(hits, scanned=len(rows))
 
     async def check_features(self, dimension: Optional[int]) -> None:
         """Validate the feature view's columns and vector dimension."""

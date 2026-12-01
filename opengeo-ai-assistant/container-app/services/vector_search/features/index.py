@@ -11,7 +11,7 @@ from ..backends.base import (
     FeatureQuery,
 )
 from ..embedders import Embedder, shared_embedder
-from .contract import FeatureHit, FeatureLayer
+from .contract import FeatureHits, FeatureLayer
 from .settings import FeatureSettings
 
 logger = logging.getLogger(__name__)
@@ -161,7 +161,7 @@ class FeatureIndex:
             await asyncio.sleep(CHECK_INTERVAL_SECONDS)
             await self.check()
 
-    async def search(self, query: FeatureQuery) -> List[FeatureHit]:
+    async def search(self, query: FeatureQuery) -> FeatureHits:
         """Embed the text when needed and search, bounded by the timeout.
 
         Query-time failures never change the status; the periodic check does.
@@ -176,7 +176,7 @@ class FeatureIndex:
         except asyncio.TimeoutError:
             raise BackendUnavailableError("Feature search timed out.") from None
 
-    async def _search(self, query: FeatureQuery) -> List[FeatureHit]:
+    async def _search(self, query: FeatureQuery) -> FeatureHits:
         """Unbounded search body."""
         if self._embedder is not None:
             vector = await self._embedder.embed_query(query.text)

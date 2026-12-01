@@ -14,7 +14,12 @@ from ..documents import (
     mongo_extent,
     normalize_bbox,
 )
-from ..features.contract import METHOD_SEMANTIC, FeatureHit, FeatureLayer, make_hit
+from ..features.contract import (
+    METHOD_SEMANTIC,
+    FeatureHits,
+    FeatureLayer,
+    make_hit,
+)
 from .base import (
     BackendConfigError,
     BackendHit,
@@ -382,12 +387,12 @@ class MongoBackend:
                 f"fields: {', '.join(missing)}."
             )
 
-    async def search_features(self, query: FeatureQuery) -> List[FeatureHit]:
+    async def search_features(self, query: FeatureQuery) -> FeatureHits:
         """Return up to k features from `offset`; scores are `(1 + cosine) / 2`."""
         if query.vector is None:
             raise BackendConfigError("The MongoDB backend needs a query vector.")
         if query.k <= 0:
-            return []
+            return FeatureHits([], scanned=0)
         rows = await self._ranked_rows(query)
         page = rows[query.offset : query.offset + query.k]
         hits = (
@@ -401,7 +406,7 @@ class MongoBackend:
             )
             for row in page
         )
-        return [hit for hit in hits if hit is not None]
+        return FeatureHits(hits, scanned=len(page))
 
     async def _ranked_rows(self, query: FeatureQuery) -> List[Dict[str, Any]]:
         """Return the sorted top rows, widened until no tied group is cut.

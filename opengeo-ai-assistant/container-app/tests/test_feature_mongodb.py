@@ -246,6 +246,7 @@ def test_rows_with_bad_geometry_are_dropped() -> None:
     collection = FakeCollection(rows=[row(geom={"type": "Bad"}), row(id="2")])
     hits = run(make(collection).search_features(FeatureQuery("q", 5, vector=[1.0])))
     assert [hit.id for hit in hits] == ["2"]
+    assert hits.scanned == 2
 
 
 def test_search_needs_a_vector() -> None:

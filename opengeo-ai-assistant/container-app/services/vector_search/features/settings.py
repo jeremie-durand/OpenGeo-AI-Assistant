@@ -1,5 +1,6 @@
 """Feature search configuration: where features live and how pages are capped."""
 
+import logging
 import os
 from dataclasses import dataclass, field
 from typing import Mapping, Optional
@@ -18,7 +19,9 @@ DEFAULT_FEATURE_MONGO_INDEX = "opengeo_feature_index"
 DEFAULT_PAGE_SIZE = 50
 MAX_PAGE_SIZE = 200
 DEFAULT_MAX_RESULTS = 500
+MONGODB_MAX_RESULTS = 999
 SHARED_BACKENDS = (BACKEND_POSTGRES, BACKEND_MONGODB, BACKEND_HTTP)
+logger = logging.getLogger(__name__)
 FEATURE_ENV_KEYS = frozenset(
     {
         "VECTOR_FEATURES_URL",
@@ -72,12 +75,31 @@ class FeatureSettings:
             source, "FEATURE_SEARCH_MAX_RESULTS", DEFAULT_MAX_RESULTS
         )
         page_size = _positive_int(source, "FEATURE_SEARCH_PAGE_SIZE", DEFAULT_PAGE_SIZE)
+        store = _store_settings(source)
+        max_results = _backend_cap(store, max_results)
         return cls(
-            store=_store_settings(source),
+            store=store,
             page_size=min(page_size, MAX_PAGE_SIZE, max_results),
             max_results=max_results,
             ogc_url=_get(source, "VECTOR_API_URL").rstrip("/"),
         )
+
+
+def _backend_cap(store: Optional[VectorSearchSettings], max_results: int) -> int:
+    """Lower *max_results* to what the feature backend can page through.
+
+    MongoDB re-ranks at most 999 rows (its `numCandidates` limit), so deeper
+    pages could never be served there.
+    """
+    if store is None or store.backend != BACKEND_MONGODB:
+        return max_results
+    if max_results > MONGODB_MAX_RESULTS:
+        logger.warning(
+            f"[FS] FEATURE_SEARCH_MAX_RESULTS={max_results} lowered to "
+            f"{MONGODB_MAX_RESULTS} for MongoDB."
+        )
+        return MONGODB_MAX_RESULTS
+    return max_results
 
 
 def _get(env: Mapping[str, str], key: str) -> str:

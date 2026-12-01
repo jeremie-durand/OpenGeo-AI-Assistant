@@ -16,7 +16,7 @@ from typing import (
 from ..documents import Bbox, Interval, lon_ranges
 
 if TYPE_CHECKING:
-    from ..features.contract import FeatureHit, FeatureLayer
+    from ..features.contract import FeatureHits, FeatureLayer
 
 CONTRACT_COLUMNS = (
     "id",
@@ -144,7 +144,7 @@ class VectorBackend(Protocol):
 class FeatureBackend(Protocol):
     """Read-only similarity search over an integrator's feature contract."""
 
-    async def search_features(self, query: FeatureQuery) -> List["FeatureHit"]:
+    async def search_features(self, query: FeatureQuery) -> "FeatureHits":
         """Return up to `query.k` features from `query.offset`, best first."""
         ...
 

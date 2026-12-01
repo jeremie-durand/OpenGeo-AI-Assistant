@@ -124,3 +124,17 @@ def test_bad_features_url_names_the_features_variable() -> None:
     assert store is not None and store.error
     assert "VECTOR_FEATURES_URL" in store.error
     assert "VECTOR_SEARCH_URL" not in store.error
+
+
+def test_mongodb_caps_max_results(caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level("WARNING"):
+        settings = resolve(
+            VECTOR_FEATURES_URL="mongodb://db/geo", FEATURE_SEARCH_MAX_RESULTS="2000"
+        )
+    assert settings.max_results == 999
+    assert "lowered to 999" in caplog.text
+    assert resolve(VECTOR_FEATURES_URL="mongodb://db/geo").max_results == 500
+    postgres = resolve(
+        VECTOR_FEATURES_URL="postgresql://db/geo", FEATURE_SEARCH_MAX_RESULTS="2000"
+    )
+    assert postgres.max_results == 2000

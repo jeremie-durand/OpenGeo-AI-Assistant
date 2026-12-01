@@ -5,7 +5,7 @@ import logging
 import math
 from dataclasses import dataclass, field
 from datetime import date, datetime
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, Iterable, List, Mapping, Optional
 
 import shapely
 from shapely.geometry import shape
@@ -46,6 +46,18 @@ class FeatureHit:
     properties: Dict[str, Any] = field(default_factory=dict, repr=False)
     score: Optional[float] = None
     datetime: Optional[str] = None
+
+
+class FeatureHits(List[FeatureHit]):
+    """Hits of one backend page, with how many raw rows the backend scanned.
+
+    Rows with an unusable geometry are dropped, so `scanned` (not `len`) tells
+    whether the backend returned a full page.
+    """
+
+    def __init__(self, hits: Iterable[Optional[FeatureHit]], scanned: int) -> None:
+        super().__init__(hit for hit in hits if hit is not None)
+        self.scanned = scanned
 
 
 @dataclass(frozen=True)

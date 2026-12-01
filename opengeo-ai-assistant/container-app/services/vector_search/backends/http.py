@@ -8,7 +8,12 @@ from typing import Any, Collection, Dict, List, Optional, Sequence
 
 import aiohttp
 
-from ..features.contract import METHOD_SEMANTIC, FeatureHit, FeatureLayer, make_hit
+from ..features.contract import (
+    METHOD_SEMANTIC,
+    FeatureHits,
+    FeatureLayer,
+    make_hit,
+)
 from .base import (
     BackendConfigError,
     BackendHit,
@@ -97,7 +102,7 @@ def feature_request_body(query: FeatureQuery) -> Dict[str, Any]:
     return body
 
 
-def parse_feature_results(payload: Any) -> List[FeatureHit]:
+def parse_feature_results(payload: Any, k: int) -> FeatureHits:
     """Validate a feature response; a result without layer or geometry fails it.
 
     Results whose geometry is present but unusable are dropped, like in every
@@ -106,6 +111,7 @@ def parse_feature_results(payload: Any) -> List[FeatureHit]:
     results = payload.get("results") if isinstance(payload, dict) else None
     if not isinstance(results, list):
         raise BackendUnavailableError("The HTTP retriever returned no results list.")
+    results = results[:k]
     hits = []
     for item in results:
         _require_feature_fields(item)
@@ -119,7 +125,7 @@ def parse_feature_results(payload: Any) -> List[FeatureHit]:
         )
         if hit is not None:
             hits.append(hit)
-    return hits
+    return FeatureHits(hits, scanned=len(results))
 
 
 def _require_feature_fields(item: Any) -> None:
@@ -211,10 +217,10 @@ class HttpRetrieverBackend:
         """Send the query; any failure counts as unavailable, never as empty."""
         return parse_results(await self._post(request_body(query)))[: query.k]
 
-    async def search_features(self, query: FeatureQuery) -> List[FeatureHit]:
+    async def search_features(self, query: FeatureQuery) -> FeatureHits:
         """Send a `kind: features` search; the integrator's API ranks."""
         payload = await self._post(feature_request_body(query))
-        return parse_feature_results(payload)[: query.k]
+        return parse_feature_results(payload, query.k)
 
     async def feature_layers(self) -> List[FeatureLayer]:
         """Ask the integrator's API for its feature layers."""

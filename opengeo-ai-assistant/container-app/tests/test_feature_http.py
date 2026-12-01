@@ -126,6 +126,7 @@ def test_unusable_geometry_drops_only_that_result() -> None:
     }
     hits, _ = feature_search(payload, FeatureQuery("q", 5))
     assert [hit.id for hit in hits] == ["r1"]
+    assert hits.scanned == 2
 
 
 def test_http_500_is_unavailable() -> None:
