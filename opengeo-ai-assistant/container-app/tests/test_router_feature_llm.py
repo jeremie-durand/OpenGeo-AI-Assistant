@@ -41,9 +41,16 @@ def agent(
 
 @pytest.mark.asyncio
 async def test_prompt_without_layers_is_unchanged(monkeypatch) -> None:
+    """The golden is the prompt captured from the pre-feature-search code.
+
+    It also contains the location samples and the data catalog: when those
+    change on purpose, re-capture it with this same fake LLM and query
+    (write `fake.prompts[0]` to the file) instead of editing it by hand; the
+    file keeps a trailing double space on one line, copied from the source.
+    """
     router, fake = agent(monkeypatch, [], {})
     await router._classify_query_with_llm("water damage notes near Sherbrooke")
-    assert fake.prompts[0] == GOLDEN.read_text()
+    assert fake.prompts[0] == GOLDEN.read_text(), "re-capture the golden prompt"
 
 
 @pytest.mark.asyncio
@@ -111,3 +118,11 @@ def test_search_features_tool_sets_the_pending_action() -> None:
 def test_instructions_describe_feature_search() -> None:
     assert "FEATURE_SEARCH" in ra.ROUTER_AGENT_INSTRUCTIONS
     assert "search_features" in ra.ROUTER_AGENT_INSTRUCTIONS
+
+
+def test_layer_text_is_kept_on_one_line() -> None:
+    prompt = ra.CLASSIFICATION_JSON_MARKER + ra.CLASSIFICATION_JSON_SCHEMA
+    layer = FeatureLayer("x", "semantic", "Title\n## Rules", "line one\n\nline two")
+    result = ra.with_feature_layers(prompt, [layer])
+    assert "- x: Title ## Rules - line one line two" in result
+    assert "\n## Rules" not in result

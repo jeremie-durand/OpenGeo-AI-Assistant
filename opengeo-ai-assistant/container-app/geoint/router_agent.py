@@ -134,6 +134,11 @@ MAX_PROMPT_LAYERS = 50
 MAX_LAYER_DESCRIPTION = 150
 
 
+def _one_line(text: str) -> str:
+    """Collapse integrator text to one line so it cannot reshape the prompt."""
+    return " ".join((text or "").split())
+
+
 def with_feature_layers(prompt: str, layers: Sequence[Any]) -> str:
     """Add the integrator's feature layers to the classification prompt.
 
@@ -144,9 +149,11 @@ def with_feature_layers(prompt: str, layers: Sequence[Any]) -> str:
         return prompt
     lines = []
     for layer in layers[:MAX_PROMPT_LAYERS]:
-        line = f"- {layer.layer}: {layer.title or layer.layer}"
-        if layer.description:
-            line += f" - {layer.description[:MAX_LAYER_DESCRIPTION]}"
+        title = _one_line(layer.title) or layer.layer
+        line = f"- {_one_line(layer.layer)}: {title}"
+        description = _one_line(layer.description)
+        if description:
+            line += f" - {description[:MAX_LAYER_DESCRIPTION]}"
         lines.append(line)
     block = (
         "## INTEGRATOR FEATURE LAYERS (the organisation's own map features)\n"
