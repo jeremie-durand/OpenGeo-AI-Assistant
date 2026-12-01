@@ -338,3 +338,24 @@ def test_slow_queryables_do_not_block_planning() -> None:
     )
     found = asyncio.run(stage._queryables(index, [PARCELS], []))
     assert found == {"parcels": None}
+
+
+def test_summary_counts_only_the_features_on_the_map(monkeypatch) -> None:
+    seen = setup(monkeypatch, FakeIndex(total=120))
+    monkeypatch.setattr(stage, "simplify_page", trim_last(5))
+    run_stage()
+    assert "45 features matched." in seen["prompts"][0]
+
+
+def test_next_cursor_continues_from_the_start_offset() -> None:
+    index = FakeIndex()
+    plan = FeaturePlan("semantic", ("reports",), "flood")
+    page = FeaturePage([hit(i) for i in range(50)], True)
+    value = stage.next_cursor(index, plan, None, page, 0, start=50)
+    assert cursor.decode(value, "", 500, {"reports"}).offset == 100
+    structured = FeaturePlan("structured", ("parcels",), "")
+    link = "https://ogc.example.com/collections/parcels/items?offset=60"
+    page = FeaturePage([hit(1, "parcels")] * 10, True, link)
+    value = stage.next_cursor(index, structured, None, page, 0, start=50)
+    decoded = cursor.decode(value, "https://ogc.example.com", 500, {"parcels"})
+    assert decoded.offset == 60

@@ -199,7 +199,8 @@ class FeatureIndex:
             return "Semantic feature search is not configured."
         if self.status == STATUS_BUILDING:
             return "The feature search index is not ready yet."
-        return f"Feature search is degraded: {self.reason or 'unknown reason'}"
+        reason = scrub_urls(self.reason) if self.reason else "unknown reason"
+        return f"Feature search is degraded: {reason}"
 
 
 def scrub_urls(text: str) -> str:

@@ -25,6 +25,7 @@ _SEARCH_EXACT = {
     "/api/session-reset",
     "/api/dashboard/stats",
     "/api/datasets/search",
+    "/api/features/search",
 }
 
 _storage = MemoryStorage()

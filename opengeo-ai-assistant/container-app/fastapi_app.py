@@ -16,6 +16,7 @@ from rate_limit_middleware import RateLimitMiddleware
 from routers import (
     dashboard,
     datasets,
+    features,
     geoint_analysis,
     geoint_climate,
     geoint_terrain,
@@ -165,6 +166,7 @@ app.include_router(geoint_analysis.router)
 app.include_router(query.router)
 app.include_router(dashboard.router)
 app.include_router(datasets.router)
+app.include_router(features.router)
 
 
 @app.exception_handler(Exception)

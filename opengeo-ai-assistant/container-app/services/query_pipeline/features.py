@@ -81,7 +81,9 @@ async def _queryables(
         try:
             return await index.ogc.queryables(name)
         except Exception as exc:
-            logger.warning(f"[FS] queryables unavailable: {type(exc).__name__}")
+            logger.warning(
+                f"[FS] queryables of '{name}' unavailable: {type(exc).__name__}"
+            )
             return None
 
     try:
@@ -107,8 +109,9 @@ async def resolve_scope(
         except Exception as exc:
             logger.warning(f"[FS] place not resolved: {type(exc).__name__}")
             bbox = None
-        if bbox:
-            return list(bbox)
+        resolved = normalize_bbox(bbox) if bbox else None
+        if resolved:
+            return list(resolved)
     view = current_view_fallback_bbox({**req_body, "search_current_view": True})
     bbox = normalize_bbox(view) if view else None
     return list(bbox) if bbox else None
@@ -142,8 +145,9 @@ def next_cursor(
     bbox: Optional[List[float]],
     page: FeaturePage,
     trimmed: int,
+    start: int = 0,
 ) -> Optional[str]:
-    """Return the cursor of the next page, or None when there is none.
+    """Return the cursor of the page after the one fetched from *start*.
 
     A semantic page shortened by the size budget resumes at the first trimmed
     hit's position or earlier (hit i comes from raw row i or later), so rows
@@ -152,13 +156,13 @@ def next_cursor(
     """
     settings = index.settings
     if plan.method == METHOD_SEMANTIC:
-        offset = len(page.hits) - trimmed
+        offset = start + len(page.hits) - trimmed
         if not (page.has_more or trimmed) or offset >= settings.max_results:
             return None
         return cursor.encode_semantic(
-            plan.search_text, plan.layers, bbox, plan.datetime, max(offset, 1)
+            plan.search_text, plan.layers, bbox, plan.datetime, max(offset, start + 1)
         )
-    returned = len(page.hits)
+    returned = start + len(page.hits)
     if not page.next_url or returned >= settings.max_results:
         return None
     return cursor.encode_structured(page.next_url, returned, plan.layers[0])
@@ -235,7 +239,8 @@ async def _run(state: QueryState, index: FeatureIndex) -> Dict[str, Any]:
     features, trimmed = await asyncio.to_thread(simplify_page, page.hits, budget)
     next_value = next_cursor(index, plan, bbox, page, trimmed)
     state.map_data = feature_collection(features, plan, titles, next_value)
+    shown = page.hits[: len(features)]
     message = await answer.summarize(
-        state.natural_query, page.hits, titles, next_value is not None
+        state.natural_query, shown, titles, next_value is not None
     )
     return _respond(state, message)
