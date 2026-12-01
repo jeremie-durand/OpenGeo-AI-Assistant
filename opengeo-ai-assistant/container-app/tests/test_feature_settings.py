@@ -92,6 +92,15 @@ def test_max_results_default_and_override() -> None:
     assert resolve(FEATURE_SEARCH_MAX_RESULTS="120").max_results == 120
 
 
+def test_page_size_never_exceeds_max_results() -> None:
+    settings = resolve(FEATURE_SEARCH_MAX_RESULTS="20")
+    assert (settings.page_size, settings.max_results) == (20, 20)
+
+
+def test_bad_shared_url_gives_no_store() -> None:
+    assert resolve(VECTOR_SEARCH_URL="ftp://host/x").store is None
+
+
 def test_structured_needs_explicit_vector_api_url() -> None:
     assert not resolve().structured_configured
     settings = resolve(VECTOR_API_URL="https://features.example.com/")

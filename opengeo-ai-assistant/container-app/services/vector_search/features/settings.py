@@ -68,15 +68,14 @@ class FeatureSettings:
     def from_env(cls, env: Optional[Mapping[str, str]] = None) -> "FeatureSettings":
         """Build settings from *env* (defaults to os.environ); never raises."""
         source = os.environ if env is None else env
+        max_results = _positive_int(
+            source, "FEATURE_SEARCH_MAX_RESULTS", DEFAULT_MAX_RESULTS
+        )
+        page_size = _positive_int(source, "FEATURE_SEARCH_PAGE_SIZE", DEFAULT_PAGE_SIZE)
         return cls(
             store=_store_settings(source),
-            page_size=min(
-                _positive_int(source, "FEATURE_SEARCH_PAGE_SIZE", DEFAULT_PAGE_SIZE),
-                MAX_PAGE_SIZE,
-            ),
-            max_results=_positive_int(
-                source, "FEATURE_SEARCH_MAX_RESULTS", DEFAULT_MAX_RESULTS
-            ),
+            page_size=min(page_size, MAX_PAGE_SIZE, max_results),
+            max_results=max_results,
             ogc_url=_get(source, "VECTOR_API_URL").rstrip("/"),
         )
 
