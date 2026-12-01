@@ -5866,6 +5866,2096 @@
       }
     }
   },
+  "test_feature_search_current_view": {
+    "calls": [
+      [
+        "translator.set_model",
+        "gpt-5"
+      ],
+      [
+        "translator.get_conversation_context",
+        "session-1"
+      ],
+      [
+        "router.update_session_context",
+        {
+          "context": {
+            "has_screenshot": false
+          },
+          "session_id": "session-1"
+        }
+      ],
+      [
+        "router.route_query",
+        {
+          "has_screenshot": false,
+          "query": "flood reports here"
+        }
+      ],
+      [
+        "ogc.queryables",
+        "parcels"
+      ],
+      [
+        "llm.feature_plan",
+        "You plan a search over an organisation's own map features.\n\nQUESTION: \"flood reports here\"\n\nAVAILABLE LAYERS (id (method): title - description | queryable properties):\n- reports (semantic): Flood reports\n- parcels (structured): Parcels | queryable: area_ha, zoning\n\nRules:\n- \"structured\" is for conditions on attribute values (numbers, categories,\n  exact values) of a structured layer. Write them as a CQL2 text filter using\n  only that layer's queryable properties, e.g. area_ha > 2 AND zoning = 'A'.\n- \"semantic\" is for questions about meaning or topics (search by similarity).\n  search_text is the topic to search for, without place or dates.\n- datetime is an RFC 3339 instant or interval with \"..\" for an open end\n  (e.g. \"2024-01-01/2024-12-31\"), or null.\n- place is the place name in the question, or null.\n\nRespond with ONLY valid JSON:\n{\"method\": \"semantic\" | \"structured\", \"layers\": [\"layer id\"], \"search_text\": \"...\",\n\"cql2\": \"filter or null\", \"datetime\": \"interval or null\", \"place\": \"name or null\"}"
+      ],
+      [
+        "feature_index.search",
+        {
+          "bbox": [
+            -71.95,
+            45.38,
+            -71.85,
+            45.42
+          ],
+          "datetime": null,
+          "k": 50,
+          "layers": [
+            "reports"
+          ],
+          "offset": 0,
+          "text": "flood reports"
+        }
+      ],
+      [
+        "llm.feature_summary",
+        "Answer the user's question from these map features only.\n\nQUESTION: \"flood reports here\"\n\n3 features matched. The first ones, as JSON (layer and properties):\n{\"layer\": \"Flood reports\", \"properties\": {\"name\": \"Report 0\", \"depth_cm\": 10}}\n{\"layer\": \"Flood reports\", \"properties\": {\"name\": \"Report 1\", \"depth_cm\": 11}}\n{\"layer\": \"Flood reports\", \"properties\": {\"name\": \"Report 2\", \"depth_cm\": 12}}\n\nRules:\n- Use only the properties shown; never invent attributes or features.\n- Mention how many features matched and summarise the most relevant ones.\n- Answer in the language of the question, in a few sentences."
+      ]
+    ],
+    "errors": [],
+    "response": {
+      "data": {
+        "query_classification": {
+          "confidence": 0.95,
+          "intent_type": "feature",
+          "needs_contextual_info": false,
+          "needs_satellite_data": false
+        },
+        "search_metadata": {
+          "collections_searched": [],
+          "search_timestamp": "<volatile>",
+          "spatial_extent": null,
+          "temporal_range": null,
+          "total_items": 0
+        },
+        "stac_results": {}
+      },
+      "debug": {
+        "pipeline_trace": {
+          "session_id": "<pipeline>",
+          "steps": [
+            {
+              "data": {
+                "has_pin": false,
+                "pin_coords": null,
+                "query": "flood reports here",
+                "session_id": "session-1"
+              },
+              "stage": "INPUT",
+              "step": "QUERY_RECEIVED",
+              "timestamp": "<volatile>"
+            },
+            {
+              "data": {
+                "action_type": "feature_search",
+                "needs_stac": false,
+                "needs_vision": false
+              },
+              "stage": "OUTPUT",
+              "step": "ROUTER_AGENT",
+              "timestamp": "<volatile>"
+            },
+            {
+              "data": {
+                "collections": [],
+                "has_mosaic": false,
+                "success": true,
+                "total_features": 0,
+                "total_tiles": 0
+              },
+              "stage": "OUTPUT",
+              "step": "RESPONSE",
+              "timestamp": "<volatile>"
+            }
+          ]
+        },
+        "semantic_translator": {
+          "available": true,
+          "location_info": {
+            "bbox": null,
+            "location_name": "flood reports here"
+          },
+          "query_processing": {
+            "original_query": "flood reports here",
+            "processing_timestamp": "<volatile>",
+            "stac_parameters": null
+          },
+          "selected_collections": []
+        }
+      },
+      "map_data": {
+        "features": [
+          {
+            "geometry": {
+              "coordinates": [
+                -71.9,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "0",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.9,
+              "depth_cm": 10,
+              "name": "Report 0"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.89,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "1",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.899,
+              "depth_cm": 11,
+              "name": "Report 1"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.88,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "2",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.898,
+              "depth_cm": 12,
+              "name": "Report 2"
+            },
+            "type": "Feature"
+          }
+        ],
+        "layer_titles": {
+          "parcels": "Parcels",
+          "reports": "Flood reports"
+        },
+        "layers": [
+          "reports"
+        ],
+        "method": "semantic",
+        "next": null,
+        "returned": 3,
+        "type": "FeatureCollection"
+      },
+      "response": "Three flood reports were found near Sherbrooke.",
+      "success": true,
+      "translation_metadata": {
+        "all_tile_urls": null,
+        "mosaic_tilejson": null,
+        "original_query": "flood reports here",
+        "stac_query": null,
+        "translated_params": null,
+        "translation_timestamp": "<volatile>"
+      }
+    },
+    "session_contexts": {
+      "session-1": {
+        "has_screenshot": false
+      }
+    }
+  },
+  "test_feature_search_no_matches": {
+    "calls": [
+      [
+        "translator.set_model",
+        "gpt-5"
+      ],
+      [
+        "translator.get_conversation_context",
+        "session-1"
+      ],
+      [
+        "router.update_session_context",
+        {
+          "context": {
+            "has_screenshot": false
+          },
+          "session_id": "session-1"
+        }
+      ],
+      [
+        "router.route_query",
+        {
+          "has_screenshot": false,
+          "query": "flood reports near Sherbrooke"
+        }
+      ],
+      [
+        "ogc.queryables",
+        "parcels"
+      ],
+      [
+        "llm.feature_plan",
+        "You plan a search over an organisation's own map features.\n\nQUESTION: \"flood reports near Sherbrooke\"\nThe router detected the place \"Sherbrooke\".\n\nAVAILABLE LAYERS (id (method): title - description | queryable properties):\n- reports (semantic): Flood reports\n- parcels (structured): Parcels | queryable: area_ha, zoning\n\nRules:\n- \"structured\" is for conditions on attribute values (numbers, categories,\n  exact values) of a structured layer. Write them as a CQL2 text filter using\n  only that layer's queryable properties, e.g. area_ha > 2 AND zoning = 'A'.\n- \"semantic\" is for questions about meaning or topics (search by similarity).\n  search_text is the topic to search for, without place or dates.\n- datetime is an RFC 3339 instant or interval with \"..\" for an open end\n  (e.g. \"2024-01-01/2024-12-31\"), or null.\n- place is the place name in the question, or null.\n\nRespond with ONLY valid JSON:\n{\"method\": \"semantic\" | \"structured\", \"layers\": [\"layer id\"], \"search_text\": \"...\",\n\"cql2\": \"filter or null\", \"datetime\": \"interval or null\", \"place\": \"name or null\"}"
+      ],
+      [
+        "resolve_location_to_bbox",
+        "Sherbrooke"
+      ],
+      [
+        "feature_index.search",
+        {
+          "bbox": [
+            -72.05,
+            45.33,
+            -71.8,
+            45.48
+          ],
+          "datetime": null,
+          "k": 50,
+          "layers": [
+            "reports"
+          ],
+          "offset": 0,
+          "text": "flood reports"
+        }
+      ]
+    ],
+    "errors": [],
+    "response": {
+      "data": {
+        "query_classification": {
+          "confidence": 0.95,
+          "intent_type": "feature",
+          "needs_contextual_info": false,
+          "needs_satellite_data": false
+        },
+        "search_metadata": {
+          "collections_searched": [],
+          "search_timestamp": "<volatile>",
+          "spatial_extent": null,
+          "temporal_range": null,
+          "total_items": 0
+        },
+        "stac_results": {}
+      },
+      "debug": {
+        "pipeline_trace": {
+          "session_id": "<pipeline>",
+          "steps": [
+            {
+              "data": {
+                "has_pin": false,
+                "pin_coords": null,
+                "query": "flood reports near Sherbrooke",
+                "session_id": "session-1"
+              },
+              "stage": "INPUT",
+              "step": "QUERY_RECEIVED",
+              "timestamp": "<volatile>"
+            },
+            {
+              "data": {
+                "action_type": "feature_search",
+                "needs_stac": false,
+                "needs_vision": false
+              },
+              "stage": "OUTPUT",
+              "step": "ROUTER_AGENT",
+              "timestamp": "<volatile>"
+            },
+            {
+              "data": {
+                "collections": [],
+                "has_mosaic": false,
+                "success": true,
+                "total_features": 0,
+                "total_tiles": 0
+              },
+              "stage": "OUTPUT",
+              "step": "RESPONSE",
+              "timestamp": "<volatile>"
+            }
+          ]
+        },
+        "semantic_translator": {
+          "available": true,
+          "location_info": {
+            "bbox": null,
+            "location_name": "flood reports near Sherbrooke"
+          },
+          "query_processing": {
+            "original_query": "flood reports near Sherbrooke",
+            "processing_timestamp": "<volatile>",
+            "stac_parameters": null
+          },
+          "selected_collections": []
+        }
+      },
+      "map_data": {
+        "features": [],
+        "layer_titles": {
+          "parcels": "Parcels",
+          "reports": "Flood reports"
+        },
+        "layers": [
+          "reports"
+        ],
+        "method": "semantic",
+        "next": null,
+        "returned": 0,
+        "type": "FeatureCollection"
+      },
+      "response": "No matching features were found.",
+      "success": true,
+      "translation_metadata": {
+        "all_tile_urls": null,
+        "mosaic_tilejson": null,
+        "original_query": "flood reports near Sherbrooke",
+        "stac_query": null,
+        "translated_params": null,
+        "translation_timestamp": "<volatile>"
+      }
+    },
+    "session_contexts": {
+      "session-1": {
+        "has_screenshot": false
+      }
+    }
+  },
+  "test_feature_search_semantic_results": {
+    "calls": [
+      [
+        "translator.set_model",
+        "gpt-5"
+      ],
+      [
+        "translator.get_conversation_context",
+        "session-1"
+      ],
+      [
+        "router.update_session_context",
+        {
+          "context": {
+            "has_screenshot": false
+          },
+          "session_id": "session-1"
+        }
+      ],
+      [
+        "router.route_query",
+        {
+          "has_screenshot": false,
+          "query": "find the flood reports near Sherbrooke"
+        }
+      ],
+      [
+        "ogc.queryables",
+        "parcels"
+      ],
+      [
+        "llm.feature_plan",
+        "You plan a search over an organisation's own map features.\n\nQUESTION: \"find the flood reports near Sherbrooke\"\nThe router detected the place \"Sherbrooke\".\n\nAVAILABLE LAYERS (id (method): title - description | queryable properties):\n- reports (semantic): Flood reports\n- parcels (structured): Parcels | queryable: area_ha, zoning\n\nRules:\n- \"structured\" is for conditions on attribute values (numbers, categories,\n  exact values) of a structured layer. Write them as a CQL2 text filter using\n  only that layer's queryable properties, e.g. area_ha > 2 AND zoning = 'A'.\n- \"semantic\" is for questions about meaning or topics (search by similarity).\n  search_text is the topic to search for, without place or dates.\n- datetime is an RFC 3339 instant or interval with \"..\" for an open end\n  (e.g. \"2024-01-01/2024-12-31\"), or null.\n- place is the place name in the question, or null.\n\nRespond with ONLY valid JSON:\n{\"method\": \"semantic\" | \"structured\", \"layers\": [\"layer id\"], \"search_text\": \"...\",\n\"cql2\": \"filter or null\", \"datetime\": \"interval or null\", \"place\": \"name or null\"}"
+      ],
+      [
+        "resolve_location_to_bbox",
+        "Sherbrooke"
+      ],
+      [
+        "feature_index.search",
+        {
+          "bbox": [
+            -72.05,
+            45.33,
+            -71.8,
+            45.48
+          ],
+          "datetime": null,
+          "k": 50,
+          "layers": [
+            "reports"
+          ],
+          "offset": 0,
+          "text": "flood reports"
+        }
+      ],
+      [
+        "llm.feature_summary",
+        "Answer the user's question from these map features only.\n\nQUESTION: \"find the flood reports near Sherbrooke\"\n\n50 features matched. More results exist beyond these. The first ones, as JSON (layer and properties):\n{\"layer\": \"Flood reports\", \"properties\": {\"name\": \"Report 0\", \"depth_cm\": 10}}\n{\"layer\": \"Flood reports\", \"properties\": {\"name\": \"Report 1\", \"depth_cm\": 11}}\n{\"layer\": \"Flood reports\", \"properties\": {\"name\": \"Report 2\", \"depth_cm\": 12}}\n{\"layer\": \"Flood reports\", \"properties\": {\"name\": \"Report 3\", \"depth_cm\": 13}}\n{\"layer\": \"Flood reports\", \"properties\": {\"name\": \"Report 4\", \"depth_cm\": 14}}\n{\"layer\": \"Flood reports\", \"properties\": {\"name\": \"Report 5\", \"depth_cm\": 15}}\n{\"layer\": \"Flood reports\", \"properties\": {\"name\": \"Report 6\", \"depth_cm\": 16}}\n{\"layer\": \"Flood reports\", \"properties\": {\"name\": \"Report 7\", \"depth_cm\": 17}}\n{\"layer\": \"Flood reports\", \"properties\": {\"name\": \"Report 8\", \"depth_cm\": 18}}\n{\"layer\": \"Flood reports\", \"properties\": {\"name\": \"Report 9\", \"depth_cm\": 19}}\n\nRules:\n- Use only the properties shown; never invent attributes or features.\n- Mention how many features matched and summarise the most relevant ones.\n- Answer in the language of the question, in a few sentences."
+      ]
+    ],
+    "errors": [],
+    "response": {
+      "data": {
+        "query_classification": {
+          "confidence": 0.95,
+          "intent_type": "feature",
+          "needs_contextual_info": false,
+          "needs_satellite_data": false
+        },
+        "search_metadata": {
+          "collections_searched": [],
+          "search_timestamp": "<volatile>",
+          "spatial_extent": null,
+          "temporal_range": null,
+          "total_items": 0
+        },
+        "stac_results": {}
+      },
+      "debug": {
+        "pipeline_trace": {
+          "session_id": "<pipeline>",
+          "steps": [
+            {
+              "data": {
+                "has_pin": false,
+                "pin_coords": null,
+                "query": "find the flood reports near Sherbrooke",
+                "session_id": "session-1"
+              },
+              "stage": "INPUT",
+              "step": "QUERY_RECEIVED",
+              "timestamp": "<volatile>"
+            },
+            {
+              "data": {
+                "action_type": "feature_search",
+                "needs_stac": false,
+                "needs_vision": false
+              },
+              "stage": "OUTPUT",
+              "step": "ROUTER_AGENT",
+              "timestamp": "<volatile>"
+            },
+            {
+              "data": {
+                "collections": [],
+                "has_mosaic": false,
+                "success": true,
+                "total_features": 0,
+                "total_tiles": 0
+              },
+              "stage": "OUTPUT",
+              "step": "RESPONSE",
+              "timestamp": "<volatile>"
+            }
+          ]
+        },
+        "semantic_translator": {
+          "available": true,
+          "location_info": {
+            "bbox": null,
+            "location_name": "find the flood reports near Sherbrooke"
+          },
+          "query_processing": {
+            "original_query": "find the flood reports near Sherbrooke",
+            "processing_timestamp": "<volatile>",
+            "stac_parameters": null
+          },
+          "selected_collections": []
+        }
+      },
+      "map_data": {
+        "features": [
+          {
+            "geometry": {
+              "coordinates": [
+                -71.9,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "0",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.9,
+              "depth_cm": 10,
+              "name": "Report 0"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.89,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "1",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.899,
+              "depth_cm": 11,
+              "name": "Report 1"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.88,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "2",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.898,
+              "depth_cm": 12,
+              "name": "Report 2"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.87,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "3",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.897,
+              "depth_cm": 13,
+              "name": "Report 3"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.86,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "4",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.896,
+              "depth_cm": 14,
+              "name": "Report 4"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.85,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "5",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.895,
+              "depth_cm": 15,
+              "name": "Report 5"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.84,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "6",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.894,
+              "depth_cm": 16,
+              "name": "Report 6"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.83,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "7",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.893,
+              "depth_cm": 17,
+              "name": "Report 7"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.82,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "8",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.892,
+              "depth_cm": 18,
+              "name": "Report 8"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.81,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "9",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.891,
+              "depth_cm": 19,
+              "name": "Report 9"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.8,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "10",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.89,
+              "depth_cm": 20,
+              "name": "Report 10"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.79,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "11",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.889,
+              "depth_cm": 21,
+              "name": "Report 11"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.78,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "12",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.888,
+              "depth_cm": 22,
+              "name": "Report 12"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.77,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "13",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.887,
+              "depth_cm": 23,
+              "name": "Report 13"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.76,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "14",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.886,
+              "depth_cm": 24,
+              "name": "Report 14"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.75,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "15",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.885,
+              "depth_cm": 25,
+              "name": "Report 15"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.74,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "16",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.884,
+              "depth_cm": 26,
+              "name": "Report 16"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.73,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "17",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.883,
+              "depth_cm": 27,
+              "name": "Report 17"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.72,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "18",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.882,
+              "depth_cm": 28,
+              "name": "Report 18"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.71,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "19",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.881,
+              "depth_cm": 29,
+              "name": "Report 19"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.7,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "20",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.88,
+              "depth_cm": 30,
+              "name": "Report 20"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.69,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "21",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.879,
+              "depth_cm": 31,
+              "name": "Report 21"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.68,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "22",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.878,
+              "depth_cm": 32,
+              "name": "Report 22"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.67,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "23",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.877,
+              "depth_cm": 33,
+              "name": "Report 23"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.66,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "24",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.876,
+              "depth_cm": 34,
+              "name": "Report 24"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.65,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "25",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.875,
+              "depth_cm": 35,
+              "name": "Report 25"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.64,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "26",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.874,
+              "depth_cm": 36,
+              "name": "Report 26"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.63,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "27",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.873,
+              "depth_cm": 37,
+              "name": "Report 27"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.62,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "28",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.872,
+              "depth_cm": 38,
+              "name": "Report 28"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.61,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "29",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.871,
+              "depth_cm": 39,
+              "name": "Report 29"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.6,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "30",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.87,
+              "depth_cm": 40,
+              "name": "Report 30"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.59,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "31",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.869,
+              "depth_cm": 41,
+              "name": "Report 31"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.58,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "32",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.868,
+              "depth_cm": 42,
+              "name": "Report 32"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.57,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "33",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.867,
+              "depth_cm": 43,
+              "name": "Report 33"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.56,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "34",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.866,
+              "depth_cm": 44,
+              "name": "Report 34"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.55,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "35",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.865,
+              "depth_cm": 45,
+              "name": "Report 35"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.54,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "36",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.864,
+              "depth_cm": 46,
+              "name": "Report 36"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.53,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "37",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.863,
+              "depth_cm": 47,
+              "name": "Report 37"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.52,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "38",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.862,
+              "depth_cm": 48,
+              "name": "Report 38"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.51,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "39",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.861,
+              "depth_cm": 49,
+              "name": "Report 39"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.5,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "40",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.86,
+              "depth_cm": 50,
+              "name": "Report 40"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.49,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "41",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.859,
+              "depth_cm": 51,
+              "name": "Report 41"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.48,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "42",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.858,
+              "depth_cm": 52,
+              "name": "Report 42"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.47,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "43",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.857,
+              "depth_cm": 53,
+              "name": "Report 43"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.46,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "44",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.856,
+              "depth_cm": 54,
+              "name": "Report 44"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.45,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "45",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.855,
+              "depth_cm": 55,
+              "name": "Report 45"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.44,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "46",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.854,
+              "depth_cm": 56,
+              "name": "Report 46"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.43,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "47",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.853,
+              "depth_cm": 57,
+              "name": "Report 47"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.42,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "48",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.852,
+              "depth_cm": 58,
+              "name": "Report 48"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.41,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "49",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.851,
+              "depth_cm": 59,
+              "name": "Report 49"
+            },
+            "type": "Feature"
+          }
+        ],
+        "layer_titles": {
+          "parcels": "Parcels",
+          "reports": "Flood reports"
+        },
+        "layers": [
+          "reports"
+        ],
+        "method": "semantic",
+        "next": "eyJ2IjoxLCJtIjoic2VtYW50aWMiLCJxIjoiZmxvb2QgcmVwb3J0cyIsImwiOlsicmVwb3J0cyJdLCJiIjpbLTcyLjA1LDQ1LjMzLC03MS44LDQ1LjQ4XSwiZCI6bnVsbCwibyI6NTB9",
+        "returned": 50,
+        "type": "FeatureCollection"
+      },
+      "response": "Three flood reports were found near Sherbrooke.",
+      "success": true,
+      "translation_metadata": {
+        "all_tile_urls": null,
+        "mosaic_tilejson": null,
+        "original_query": "find the flood reports near Sherbrooke",
+        "stac_query": null,
+        "translated_params": null,
+        "translation_timestamp": "<volatile>"
+      }
+    },
+    "session_contexts": {
+      "session-1": {
+        "has_screenshot": false
+      }
+    }
+  },
+  "test_feature_search_store_timeout": {
+    "calls": [
+      [
+        "translator.set_model",
+        "gpt-5"
+      ],
+      [
+        "translator.get_conversation_context",
+        "session-1"
+      ],
+      [
+        "router.update_session_context",
+        {
+          "context": {
+            "has_screenshot": false
+          },
+          "session_id": "session-1"
+        }
+      ],
+      [
+        "router.route_query",
+        {
+          "has_screenshot": false,
+          "query": "flood reports near Sherbrooke"
+        }
+      ],
+      [
+        "ogc.queryables",
+        "parcels"
+      ],
+      [
+        "llm.feature_plan",
+        "You plan a search over an organisation's own map features.\n\nQUESTION: \"flood reports near Sherbrooke\"\nThe router detected the place \"Sherbrooke\".\n\nAVAILABLE LAYERS (id (method): title - description | queryable properties):\n- reports (semantic): Flood reports\n- parcels (structured): Parcels | queryable: area_ha, zoning\n\nRules:\n- \"structured\" is for conditions on attribute values (numbers, categories,\n  exact values) of a structured layer. Write them as a CQL2 text filter using\n  only that layer's queryable properties, e.g. area_ha > 2 AND zoning = 'A'.\n- \"semantic\" is for questions about meaning or topics (search by similarity).\n  search_text is the topic to search for, without place or dates.\n- datetime is an RFC 3339 instant or interval with \"..\" for an open end\n  (e.g. \"2024-01-01/2024-12-31\"), or null.\n- place is the place name in the question, or null.\n\nRespond with ONLY valid JSON:\n{\"method\": \"semantic\" | \"structured\", \"layers\": [\"layer id\"], \"search_text\": \"...\",\n\"cql2\": \"filter or null\", \"datetime\": \"interval or null\", \"place\": \"name or null\"}"
+      ],
+      [
+        "resolve_location_to_bbox",
+        "Sherbrooke"
+      ],
+      [
+        "feature_index.search",
+        {
+          "bbox": [
+            -72.05,
+            45.33,
+            -71.8,
+            45.48
+          ],
+          "datetime": null,
+          "k": 50,
+          "layers": [
+            "reports"
+          ],
+          "offset": 0,
+          "text": "flood reports"
+        }
+      ]
+    ],
+    "errors": [],
+    "response": {
+      "data": {
+        "query_classification": {
+          "confidence": 0.95,
+          "intent_type": "feature",
+          "needs_contextual_info": false,
+          "needs_satellite_data": false
+        },
+        "search_metadata": {
+          "collections_searched": [],
+          "search_timestamp": "<volatile>",
+          "spatial_extent": null,
+          "temporal_range": null,
+          "total_items": 0
+        },
+        "stac_results": {}
+      },
+      "debug": {
+        "pipeline_trace": {
+          "session_id": "<pipeline>",
+          "steps": [
+            {
+              "data": {
+                "has_pin": false,
+                "pin_coords": null,
+                "query": "flood reports near Sherbrooke",
+                "session_id": "session-1"
+              },
+              "stage": "INPUT",
+              "step": "QUERY_RECEIVED",
+              "timestamp": "<volatile>"
+            },
+            {
+              "data": {
+                "action_type": "feature_search",
+                "needs_stac": false,
+                "needs_vision": false
+              },
+              "stage": "OUTPUT",
+              "step": "ROUTER_AGENT",
+              "timestamp": "<volatile>"
+            },
+            {
+              "data": {
+                "collections": [],
+                "has_mosaic": false,
+                "success": true,
+                "total_features": 0,
+                "total_tiles": 0
+              },
+              "stage": "OUTPUT",
+              "step": "RESPONSE",
+              "timestamp": "<volatile>"
+            }
+          ]
+        },
+        "semantic_translator": {
+          "available": true,
+          "location_info": {
+            "bbox": null,
+            "location_name": "flood reports near Sherbrooke"
+          },
+          "query_processing": {
+            "original_query": "flood reports near Sherbrooke",
+            "processing_timestamp": "<volatile>",
+            "stac_parameters": null
+          },
+          "selected_collections": []
+        }
+      },
+      "response": "Feature search is unavailable right now. Please try again later.",
+      "success": true,
+      "translation_metadata": {
+        "all_tile_urls": null,
+        "mosaic_tilejson": null,
+        "original_query": "flood reports near Sherbrooke",
+        "stac_query": null,
+        "translated_params": null,
+        "translation_timestamp": "<volatile>"
+      }
+    },
+    "session_contexts": {
+      "session-1": {
+        "has_screenshot": false
+      }
+    }
+  },
+  "test_feature_search_structured_filter": {
+    "calls": [
+      [
+        "translator.set_model",
+        "gpt-5"
+      ],
+      [
+        "translator.get_conversation_context",
+        "session-1"
+      ],
+      [
+        "router.update_session_context",
+        {
+          "context": {
+            "has_screenshot": false
+          },
+          "session_id": "session-1"
+        }
+      ],
+      [
+        "router.route_query",
+        {
+          "has_screenshot": false,
+          "query": "parcels larger than 2 ha zoned agricultural in Magog"
+        }
+      ],
+      [
+        "ogc.queryables",
+        "parcels"
+      ],
+      [
+        "llm.feature_plan",
+        "You plan a search over an organisation's own map features.\n\nQUESTION: \"parcels larger than 2 ha zoned agricultural in Magog\"\nThe router detected the place \"Sherbrooke\".\n\nAVAILABLE LAYERS (id (method): title - description | queryable properties):\n- reports (semantic): Flood reports\n- parcels (structured): Parcels | queryable: area_ha, zoning\n\nRules:\n- \"structured\" is for conditions on attribute values (numbers, categories,\n  exact values) of a structured layer. Write them as a CQL2 text filter using\n  only that layer's queryable properties, e.g. area_ha > 2 AND zoning = 'A'.\n- \"semantic\" is for questions about meaning or topics (search by similarity).\n  search_text is the topic to search for, without place or dates.\n- datetime is an RFC 3339 instant or interval with \"..\" for an open end\n  (e.g. \"2024-01-01/2024-12-31\"), or null.\n- place is the place name in the question, or null.\n\nRespond with ONLY valid JSON:\n{\"method\": \"semantic\" | \"structured\", \"layers\": [\"layer id\"], \"search_text\": \"...\",\n\"cql2\": \"filter or null\", \"datetime\": \"interval or null\", \"place\": \"name or null\"}"
+      ],
+      [
+        "resolve_location_to_bbox",
+        "Magog"
+      ],
+      [
+        "ogc.search_items",
+        {
+          "bbox": [
+            -72.2,
+            45.2,
+            -72.1,
+            45.3
+          ],
+          "cql2": "area_ha > 2 AND zoning = 'agricole'",
+          "datetime": null,
+          "layer": "parcels",
+          "limit": 50
+        }
+      ],
+      [
+        "llm.feature_summary",
+        "Answer the user's question from these map features only.\n\nQUESTION: \"parcels larger than 2 ha zoned agricultural in Magog\"\n\n2 features matched. More results exist beyond these. The first ones, as JSON (layer and properties):\n{\"layer\": \"Parcels\", \"properties\": {\"name\": \"Report 0\", \"depth_cm\": 10}}\n{\"layer\": \"Parcels\", \"properties\": {\"name\": \"Report 1\", \"depth_cm\": 11}}\n\nRules:\n- Use only the properties shown; never invent attributes or features.\n- Mention how many features matched and summarise the most relevant ones.\n- Answer in the language of the question, in a few sentences."
+      ]
+    ],
+    "errors": [],
+    "response": {
+      "data": {
+        "query_classification": {
+          "confidence": 0.95,
+          "intent_type": "feature",
+          "needs_contextual_info": false,
+          "needs_satellite_data": false
+        },
+        "search_metadata": {
+          "collections_searched": [],
+          "search_timestamp": "<volatile>",
+          "spatial_extent": null,
+          "temporal_range": null,
+          "total_items": 0
+        },
+        "stac_results": {}
+      },
+      "debug": {
+        "pipeline_trace": {
+          "session_id": "<pipeline>",
+          "steps": [
+            {
+              "data": {
+                "has_pin": false,
+                "pin_coords": null,
+                "query": "parcels larger than 2 ha zoned agricultural in Magog",
+                "session_id": "session-1"
+              },
+              "stage": "INPUT",
+              "step": "QUERY_RECEIVED",
+              "timestamp": "<volatile>"
+            },
+            {
+              "data": {
+                "action_type": "feature_search",
+                "needs_stac": false,
+                "needs_vision": false
+              },
+              "stage": "OUTPUT",
+              "step": "ROUTER_AGENT",
+              "timestamp": "<volatile>"
+            },
+            {
+              "data": {
+                "collections": [],
+                "has_mosaic": false,
+                "success": true,
+                "total_features": 0,
+                "total_tiles": 0
+              },
+              "stage": "OUTPUT",
+              "step": "RESPONSE",
+              "timestamp": "<volatile>"
+            }
+          ]
+        },
+        "semantic_translator": {
+          "available": true,
+          "location_info": {
+            "bbox": null,
+            "location_name": "parcels larger than 2 ha zoned agricultural in Magog"
+          },
+          "query_processing": {
+            "original_query": "parcels larger than 2 ha zoned agricultural in Magog",
+            "processing_timestamp": "<volatile>",
+            "stac_parameters": null
+          },
+          "selected_collections": []
+        }
+      },
+      "map_data": {
+        "features": [
+          {
+            "geometry": {
+              "coordinates": [
+                -71.9,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "0",
+            "properties": {
+              "_layer": "parcels",
+              "depth_cm": 10,
+              "name": "Report 0"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.89,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "1",
+            "properties": {
+              "_layer": "parcels",
+              "depth_cm": 11,
+              "name": "Report 1"
+            },
+            "type": "Feature"
+          }
+        ],
+        "layer_titles": {
+          "parcels": "Parcels",
+          "reports": "Flood reports"
+        },
+        "layers": [
+          "parcels"
+        ],
+        "method": "structured",
+        "next": "eyJ2IjoxLCJtIjoic3RydWN0dXJlZCIsInUiOiJodHRwczovL29nYy5leGFtcGxlLmNvbS9jb2xsZWN0aW9ucy9wYXJjZWxzL2l0ZW1zP29mZnNldD01MCIsIm8iOjIsImwiOiJwYXJjZWxzIn0",
+        "returned": 2,
+        "type": "FeatureCollection"
+      },
+      "response": "Three flood reports were found near Sherbrooke.",
+      "success": true,
+      "translation_metadata": {
+        "all_tile_urls": null,
+        "mosaic_tilejson": null,
+        "original_query": "parcels larger than 2 ha zoned agricultural in Magog",
+        "stac_query": null,
+        "translated_params": null,
+        "translation_timestamp": "<volatile>"
+      }
+    },
+    "session_contexts": {
+      "session-1": {
+        "has_screenshot": false
+      }
+    }
+  },
+  "test_feature_search_summary_failure": {
+    "calls": [
+      [
+        "translator.set_model",
+        "gpt-5"
+      ],
+      [
+        "translator.get_conversation_context",
+        "session-1"
+      ],
+      [
+        "router.update_session_context",
+        {
+          "context": {
+            "has_screenshot": false
+          },
+          "session_id": "session-1"
+        }
+      ],
+      [
+        "router.route_query",
+        {
+          "has_screenshot": false,
+          "query": "flood reports near Sherbrooke"
+        }
+      ],
+      [
+        "ogc.queryables",
+        "parcels"
+      ],
+      [
+        "llm.feature_plan",
+        "You plan a search over an organisation's own map features.\n\nQUESTION: \"flood reports near Sherbrooke\"\nThe router detected the place \"Sherbrooke\".\n\nAVAILABLE LAYERS (id (method): title - description | queryable properties):\n- reports (semantic): Flood reports\n- parcels (structured): Parcels | queryable: area_ha, zoning\n\nRules:\n- \"structured\" is for conditions on attribute values (numbers, categories,\n  exact values) of a structured layer. Write them as a CQL2 text filter using\n  only that layer's queryable properties, e.g. area_ha > 2 AND zoning = 'A'.\n- \"semantic\" is for questions about meaning or topics (search by similarity).\n  search_text is the topic to search for, without place or dates.\n- datetime is an RFC 3339 instant or interval with \"..\" for an open end\n  (e.g. \"2024-01-01/2024-12-31\"), or null.\n- place is the place name in the question, or null.\n\nRespond with ONLY valid JSON:\n{\"method\": \"semantic\" | \"structured\", \"layers\": [\"layer id\"], \"search_text\": \"...\",\n\"cql2\": \"filter or null\", \"datetime\": \"interval or null\", \"place\": \"name or null\"}"
+      ],
+      [
+        "resolve_location_to_bbox",
+        "Sherbrooke"
+      ],
+      [
+        "feature_index.search",
+        {
+          "bbox": [
+            -72.05,
+            45.33,
+            -71.8,
+            45.48
+          ],
+          "datetime": null,
+          "k": 50,
+          "layers": [
+            "reports"
+          ],
+          "offset": 0,
+          "text": "flood reports"
+        }
+      ],
+      [
+        "llm.feature_summary",
+        "Answer the user's question from these map features only.\n\nQUESTION: \"flood reports near Sherbrooke\"\n\n12 features matched. The first ones, as JSON (layer and properties):\n{\"layer\": \"Flood reports\", \"properties\": {\"name\": \"Report 0\", \"depth_cm\": 10}}\n{\"layer\": \"Flood reports\", \"properties\": {\"name\": \"Report 1\", \"depth_cm\": 11}}\n{\"layer\": \"Flood reports\", \"properties\": {\"name\": \"Report 2\", \"depth_cm\": 12}}\n{\"layer\": \"Flood reports\", \"properties\": {\"name\": \"Report 3\", \"depth_cm\": 13}}\n{\"layer\": \"Flood reports\", \"properties\": {\"name\": \"Report 4\", \"depth_cm\": 14}}\n{\"layer\": \"Flood reports\", \"properties\": {\"name\": \"Report 5\", \"depth_cm\": 15}}\n{\"layer\": \"Flood reports\", \"properties\": {\"name\": \"Report 6\", \"depth_cm\": 16}}\n{\"layer\": \"Flood reports\", \"properties\": {\"name\": \"Report 7\", \"depth_cm\": 17}}\n{\"layer\": \"Flood reports\", \"properties\": {\"name\": \"Report 8\", \"depth_cm\": 18}}\n{\"layer\": \"Flood reports\", \"properties\": {\"name\": \"Report 9\", \"depth_cm\": 19}}\n\nRules:\n- Use only the properties shown; never invent attributes or features.\n- Mention how many features matched and summarise the most relevant ones.\n- Answer in the language of the question, in a few sentences."
+      ]
+    ],
+    "errors": [],
+    "response": {
+      "data": {
+        "query_classification": {
+          "confidence": 0.95,
+          "intent_type": "feature",
+          "needs_contextual_info": false,
+          "needs_satellite_data": false
+        },
+        "search_metadata": {
+          "collections_searched": [],
+          "search_timestamp": "<volatile>",
+          "spatial_extent": null,
+          "temporal_range": null,
+          "total_items": 0
+        },
+        "stac_results": {}
+      },
+      "debug": {
+        "pipeline_trace": {
+          "session_id": "<pipeline>",
+          "steps": [
+            {
+              "data": {
+                "has_pin": false,
+                "pin_coords": null,
+                "query": "flood reports near Sherbrooke",
+                "session_id": "session-1"
+              },
+              "stage": "INPUT",
+              "step": "QUERY_RECEIVED",
+              "timestamp": "<volatile>"
+            },
+            {
+              "data": {
+                "action_type": "feature_search",
+                "needs_stac": false,
+                "needs_vision": false
+              },
+              "stage": "OUTPUT",
+              "step": "ROUTER_AGENT",
+              "timestamp": "<volatile>"
+            },
+            {
+              "data": {
+                "collections": [],
+                "has_mosaic": false,
+                "success": true,
+                "total_features": 0,
+                "total_tiles": 0
+              },
+              "stage": "OUTPUT",
+              "step": "RESPONSE",
+              "timestamp": "<volatile>"
+            }
+          ]
+        },
+        "semantic_translator": {
+          "available": true,
+          "location_info": {
+            "bbox": null,
+            "location_name": "flood reports near Sherbrooke"
+          },
+          "query_processing": {
+            "original_query": "flood reports near Sherbrooke",
+            "processing_timestamp": "<volatile>",
+            "stac_parameters": null
+          },
+          "selected_collections": []
+        }
+      },
+      "map_data": {
+        "features": [
+          {
+            "geometry": {
+              "coordinates": [
+                -71.9,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "0",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.9,
+              "depth_cm": 10,
+              "name": "Report 0"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.89,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "1",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.899,
+              "depth_cm": 11,
+              "name": "Report 1"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.88,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "2",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.898,
+              "depth_cm": 12,
+              "name": "Report 2"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.87,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "3",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.897,
+              "depth_cm": 13,
+              "name": "Report 3"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.86,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "4",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.896,
+              "depth_cm": 14,
+              "name": "Report 4"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.85,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "5",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.895,
+              "depth_cm": 15,
+              "name": "Report 5"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.84,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "6",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.894,
+              "depth_cm": 16,
+              "name": "Report 6"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.83,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "7",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.893,
+              "depth_cm": 17,
+              "name": "Report 7"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.82,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "8",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.892,
+              "depth_cm": 18,
+              "name": "Report 8"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.81,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "9",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.891,
+              "depth_cm": 19,
+              "name": "Report 9"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.8,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "10",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.89,
+              "depth_cm": 20,
+              "name": "Report 10"
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                -71.79,
+                45.4
+              ],
+              "type": "Point"
+            },
+            "id": "11",
+            "properties": {
+              "_layer": "reports",
+              "_score": 0.889,
+              "depth_cm": 21,
+              "name": "Report 11"
+            },
+            "type": "Feature"
+          }
+        ],
+        "layer_titles": {
+          "parcels": "Parcels",
+          "reports": "Flood reports"
+        },
+        "layers": [
+          "reports"
+        ],
+        "method": "semantic",
+        "next": null,
+        "returned": 12,
+        "type": "FeatureCollection"
+      },
+      "response": "Found 12 features in Flood reports.",
+      "success": true,
+      "translation_metadata": {
+        "all_tile_urls": null,
+        "mosaic_tilejson": null,
+        "original_query": "flood reports near Sherbrooke",
+        "stac_query": null,
+        "translated_params": null,
+        "translation_timestamp": "<volatile>"
+      }
+    },
+    "session_contexts": {
+      "session-1": {
+        "has_screenshot": false
+      }
+    }
+  },
   "test_gis_feature_query_answers_contextually": {
     "calls": [
       [
