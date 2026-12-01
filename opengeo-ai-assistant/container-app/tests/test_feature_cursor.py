@@ -69,6 +69,8 @@ def test_structured_url_on_another_origin_is_rejected(url: str) -> None:
         "/ogc/collections/x",
         "/ogc/collections/x/items/12",
         "/ogc/collections//items",
+        "/ogc/collections/../items",
+        "/ogc/collections/./items",
         "/other/collections/x/items",
         "/ogc/collections/x/queryables",
     ],

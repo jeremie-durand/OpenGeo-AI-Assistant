@@ -182,4 +182,4 @@ def _is_items_path(path: str, base_path: str) -> bool:
     if not path.startswith(prefix):
         return False
     parts = path[len(prefix) :].split("/")
-    return len(parts) == 2 and bool(parts[0]) and parts[1] == "items"
+    return len(parts) == 2 and parts[0] not in ("", ".", "..") and parts[1] == "items"
