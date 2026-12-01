@@ -1,6 +1,8 @@
 """HTTP retriever backend: the integrator's own search API ranks the results."""
 
 import asyncio
+import logging
+import math
 from numbers import Real
 from typing import Any, Collection, Dict, List, Optional, Sequence
 
@@ -18,6 +20,7 @@ from .base import (
 )
 
 HEALTH_CHECK_QUERY = "vector search health check"
+logger = logging.getLogger(__name__)
 KIND_FEATURES = "features"
 KIND_FEATURE_LAYERS = "feature_layers"
 MAX_LAYERS = 200
@@ -40,6 +43,19 @@ def request_body(query: SearchQuery) -> Dict[str, Any]:
     return body
 
 
+def numeric_score(value: Any, label: str) -> float:
+    """Return *value* as a finite float, or raise BackendUnavailableError."""
+    if isinstance(value, bool) or not isinstance(value, Real):
+        raise BackendUnavailableError(f"{label} has no numeric score.")
+    try:
+        score = float(value)
+    except OverflowError:
+        score = math.inf
+    if not math.isfinite(score):
+        raise BackendUnavailableError(f"{label} has a score that is not finite.")
+    return score
+
+
 def parse_results(payload: Any) -> List[BackendHit]:
     """Validate a `{"results": [{"id", "score", ...}]}` response."""
     results = payload.get("results") if isinstance(payload, dict) else None
@@ -52,12 +68,11 @@ def parse_results(payload: Any) -> List[BackendHit]:
         doc_id, score = item.get("id"), item.get("score")
         if not isinstance(doc_id, str) or not doc_id:
             raise BackendUnavailableError("An HTTP retriever result has no id.")
-        if isinstance(score, bool) or not isinstance(score, Real):
-            raise BackendUnavailableError(f"Result '{doc_id}' has no numeric score.")
+        score = numeric_score(score, f"Result '{doc_id}'")
         hits.append(
             BackendHit(
                 id=doc_id,
-                score=float(score),
+                score=score,
                 title=str(item.get("title") or ""),
                 description=str(item.get("description") or ""),
             )
@@ -99,7 +114,7 @@ def parse_feature_results(payload: Any) -> List[FeatureHit]:
             item["id"],
             item["geometry"],
             item.get("properties"),
-            float(item["score"]),
+            numeric_score(item["score"], "A feature result"),
             item.get("datetime"),
         )
         if hit is not None:
@@ -111,15 +126,16 @@ def _require_feature_fields(item: Any) -> None:
     """Raise BackendUnavailableError unless *item* holds the feature fields."""
     if not isinstance(item, dict):
         raise BackendUnavailableError("The HTTP retriever returned a bad result.")
-    feature_id, score = item.get("id"), item.get("score")
+    feature_id = item.get("id")
     if isinstance(feature_id, bool) or not isinstance(feature_id, (str, int)):
+        raise BackendUnavailableError("A feature result has no id.")
+    if feature_id == "":
         raise BackendUnavailableError("A feature result has no id.")
     if not isinstance(item.get("layer"), str) or not item["layer"]:
         raise BackendUnavailableError("A feature result has no layer.")
     if not isinstance(item.get("geometry"), dict):
         raise BackendUnavailableError("A feature result has no geometry.")
-    if isinstance(score, bool) or not isinstance(score, Real):
-        raise BackendUnavailableError("A feature result has no numeric score.")
+    numeric_score(item.get("score"), "A feature result")
     properties = item.get("properties")
     if properties is not None and not isinstance(properties, dict):
         raise BackendUnavailableError("A feature result has invalid properties.")
@@ -130,6 +146,11 @@ def parse_feature_layers(payload: Any) -> List[FeatureLayer]:
     layers = payload.get("layers") if isinstance(payload, dict) else None
     if not isinstance(layers, list):
         raise BackendUnavailableError("The HTTP retriever returned no layers list.")
+    if len(layers) > MAX_LAYERS:
+        logger.warning(
+            f"[FS] the HTTP retriever listed {len(layers)} feature layers; "
+            f"only the first {MAX_LAYERS} are used."
+        )
     parsed = []
     for item in layers[:MAX_LAYERS]:
         name = item.get("layer") if isinstance(item, dict) else None

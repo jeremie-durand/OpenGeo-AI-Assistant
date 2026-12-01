@@ -106,6 +106,8 @@ def test_results_are_capped_at_k() -> None:
         {"id": "x", "layer": "", "score": 1, "geometry": POINT},
         {"layer": "reports", "score": 1, "geometry": POINT},
         {"id": "x", "layer": "reports", "score": "high", "geometry": POINT},
+        {"id": "", "layer": "reports", "score": 1, "geometry": POINT},
+        {"id": "x", "layer": "reports", "score": 10**400, "geometry": POINT},
         {"id": "x", "layer": "reports", "score": 1, "geometry": POINT, "properties": 3},
         "not an object",
     ],
@@ -153,6 +155,20 @@ def test_layer_list_and_check() -> None:
     ]
 
 
+def test_long_layer_list_is_capped_and_logged(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    payload = {"layers": [{"layer": f"l{i}"} for i in range(250)]}
+
+    async def scenario(url: str) -> Any:
+        return await HttpRetrieverBackend(url, None, 5.0).feature_layers()
+
+    with caplog.at_level("WARNING"):
+        layers = serve(recording([], payload), scenario)
+    assert len(layers) == 200
+    assert "250 feature layers" in caplog.text
+
+
 @pytest.mark.parametrize(
     "payload, status",
     [({"layers": "x"}, 200), ({"layers": [{"title": "no name"}]}, 200), ({}, 503)],
@@ -163,3 +179,10 @@ def test_bad_layer_list_fails_the_check(payload: Any, status: int) -> None:
 
     with pytest.raises(BackendUnavailableError):
         serve(recording([], payload, status), scenario)
+
+
+def test_collection_parser_rejects_an_overflowing_score() -> None:
+    from services.vector_search.backends.http import parse_results
+
+    with pytest.raises(BackendUnavailableError, match="not finite"):
+        parse_results({"results": [{"id": "mtbs", "score": 10**400}]})
