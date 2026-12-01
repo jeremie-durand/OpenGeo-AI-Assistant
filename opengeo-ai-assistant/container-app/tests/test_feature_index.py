@@ -64,10 +64,12 @@ class FakeBackend:
 def make(
     env: Optional[dict] = None,
     backend: Optional[FakeBackend] = None,
-    ogc: Any = None,
+    ogc_layers: Any = None,
 ) -> fi.FeatureIndex:
     settings = FeatureSettings.from_env(STORE_ENV if env is None else env)
-    return fi.FeatureIndex(settings, backend or FakeBackend(), FakeEmbedder(), ogc)
+    return fi.FeatureIndex(
+        settings, backend or FakeBackend(), FakeEmbedder(), ogc_layers
+    )
 
 
 def run(coro: Any) -> Any:
@@ -173,7 +175,7 @@ def test_ogc_layers_without_a_feature_store() -> None:
     async def ogc() -> List[FeatureLayer]:
         return [FeatureLayer("parcels", "structured", title="Parcels")]
 
-    index = make(env={"VECTOR_API_URL": "https://ogc.example.com"}, ogc=ogc)
+    index = make(env={"VECTOR_API_URL": "https://ogc.example.com"}, ogc_layers=ogc)
     run(index.check())
     assert index.status == fi.STATUS_DISABLED
     assert index.structured_available and index.available
@@ -187,7 +189,7 @@ def test_unreachable_ogc_does_not_degrade_semantic() -> None:
         raise BackendUnavailableError("connection refused")
 
     env = {**STORE_ENV, "VECTOR_API_URL": "https://ogc.example.com"}
-    index = make(env=env, ogc=ogc)
+    index = make(env=env, ogc_layers=ogc)
     run(index.check())
     assert index.semantic_ready
     assert not index.structured_available
@@ -199,7 +201,11 @@ def test_describe_masks_credentials() -> None:
         "VECTOR_FEATURES_URL": "postgresql://user:secret@db/geo",
         "VECTOR_API_URL": "https://u:apisecret@ogc.example.com",
     }
-    index = make(env=env)
+
+    async def offline() -> List[FeatureLayer]:
+        raise BackendUnavailableError("offline")
+
+    index = make(env=env, ogc_layers=offline)
     run(index.check())
     text = str(index.describe())
     assert "secret" not in text
@@ -214,11 +220,6 @@ def test_run_stops_on_a_settings_error() -> None:
     index = make(env={"VECTOR_FEATURES_URL": "ftp://x"})
     run(asyncio.wait_for(index.run(), timeout=1))
     assert index.status == fi.STATUS_DEGRADED
-
-
-def test_run_stops_when_ogc_has_no_source_yet() -> None:
-    index = make(env={"VECTOR_API_URL": "https://ogc.example.com"})
-    run(asyncio.wait_for(index.run(), timeout=1))
 
 
 def test_collection_and_feature_indexes_hold_the_same_embedder() -> None:
@@ -255,3 +256,24 @@ def test_reasons_never_show_credentials() -> None:
     assert "secret" not in info["reason"] and "db:5432/geo" in info["reason"]
     assert "abc123" not in info["structured_reason"]
     assert "ogc.example.com" in info["structured_reason"]
+
+
+def test_vector_api_url_wires_the_ogc_client() -> None:
+    from services.vector_search.features.ogc import OgcFeaturesClient
+
+    settings = FeatureSettings.from_env(
+        {
+            "VECTOR_API_URL": "https://ogc.example.com/",
+            "VECTOR_SEARCH_TIMEOUT_SECONDS": "7",
+        }
+    )
+    index = fi.FeatureIndex(settings)
+    assert isinstance(index.ogc, OgcFeaturesClient)
+    assert index.ogc.base_url == "https://ogc.example.com"
+    assert index._ogc_layers == index.ogc.collections
+    assert index._can_change
+
+
+def test_no_ogc_client_without_vector_api_url() -> None:
+    index = fi.FeatureIndex(FeatureSettings.from_env({}))
+    assert index.ogc is None and index._ogc_layers is None

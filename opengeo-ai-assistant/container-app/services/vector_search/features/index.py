@@ -14,6 +14,7 @@ from ..backends.base import (
 from ..embedders import Embedder, shared_embedder
 from ..settings import mask_url
 from .contract import FeatureHits, FeatureLayer
+from .ogc import OgcFeaturesClient
 from .settings import FeatureSettings
 
 logger = logging.getLogger(__name__)
@@ -37,8 +38,14 @@ class FeatureIndex:
         backend: Optional[FeatureBackend] = None,
         embedder: Optional[Embedder] = None,
         ogc_layers: Optional[OgcLayerSource] = None,
+        ogc: Optional[OgcFeaturesClient] = None,
     ) -> None:
         self.settings = settings
+        self.ogc = ogc
+        if self.ogc is None and settings.structured_configured:
+            self.ogc = OgcFeaturesClient(settings.ogc_url, settings.timeout_seconds)
+        if ogc_layers is None and self.ogc is not None:
+            ogc_layers = self.ogc.collections
         self.status = (
             STATUS_BUILDING if settings.semantic_configured else STATUS_DISABLED
         )
@@ -196,7 +203,11 @@ class FeatureIndex:
 
 
 def scrub_urls(text: str) -> str:
-    """Mask credentials and query values of every URL quoted in *text*."""
+    """Mask credentials and query values of every URL quoted in *text*.
+
+    Only URL-shaped secrets are covered: a key=value DSN quoted in an error,
+    or a password with an unencoded `/`, is not recognised.
+    """
     return URL_RE.sub(lambda match: mask_url(match.group(0)), text)
 
 

@@ -9,6 +9,7 @@ from ..settings import (
     BACKEND_HTTP,
     BACKEND_MONGODB,
     BACKEND_POSTGRES,
+    DEFAULT_TIMEOUT_SECONDS,
     MODE_EXTERNAL,
     VectorSearchSettings,
     mask_url,
@@ -46,6 +47,7 @@ class FeatureSettings:
     page_size: int = DEFAULT_PAGE_SIZE
     max_results: int = DEFAULT_MAX_RESULTS
     ogc_url: str = field(default="", repr=False)
+    timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS
 
     @property
     def semantic_configured(self) -> bool:
@@ -82,6 +84,7 @@ class FeatureSettings:
             page_size=min(page_size, MAX_PAGE_SIZE, max_results),
             max_results=max_results,
             ogc_url=_get(source, "VECTOR_API_URL").rstrip("/"),
+            timeout_seconds=VectorSearchSettings.from_env(source).timeout_seconds,
         )
 
 

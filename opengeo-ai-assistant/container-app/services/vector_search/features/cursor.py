@@ -11,8 +11,8 @@ from pydantic import TypeAdapter, ValidationError
 from request_models import Bbox
 
 from ..documents import parse_datetime_filter
-from ..sources import same_origin_url
 from .contract import METHOD_SEMANTIC, METHOD_STRUCTURED
+from .ogc import same_server
 
 VERSION = 1
 MAX_CURSOR_LENGTH = 8192
@@ -169,7 +169,7 @@ def _structured(payload: Dict[str, Any], offset: int, ogc_url: str) -> Structure
     url = payload.get("u")
     if not ogc_url or not isinstance(url, str):
         raise CursorError("Cursor next link is invalid.")
-    if same_origin_url(ogc_url, url) != url:
+    if urlsplit(url).username is not None or same_server(ogc_url, url) != url:
         raise CursorError("Cursor next link is not on the configured server.")
     if not _is_items_path(urlsplit(url).path, urlsplit(ogc_url).path):
         raise CursorError("Cursor next link is not an items endpoint.")

@@ -141,3 +141,19 @@ def test_empty_known_list_rejects_every_named_layer() -> None:
         decode(fc.encode_semantic("x", [], None, None, 50), known=set()),
         fc.SemanticCursor,
     )
+
+
+def test_structured_cursor_with_credentialed_server() -> None:
+    url = "https://features.example.com/ogc/collections/x/items?offset=50"
+    value = fc.encode_structured(url, 50)
+    decoded = fc.decode(value, "https://u:p@features.example.com/ogc", 500, LAYERS)
+    assert decoded == fc.StructuredCursor(url, 50)
+    with pytest.raises(fc.CursorError):
+        fc.decode(
+            fc.encode_structured(
+                "https://u:p@features.example.com/ogc/collections/x/items", 50
+            ),
+            "https://features.example.com/ogc",
+            500,
+            LAYERS,
+        )
