@@ -43,7 +43,9 @@ def test_semantic_without_filters() -> None:
 
 def test_structured_round_trip() -> None:
     url = f"{OGC}/collections/parcels/items?offset=50&limit=50"
-    assert decode(fc.encode_structured(url, 50)) == fc.StructuredCursor(url, 50)
+    assert decode(fc.encode_structured(url, 50, "parcels")) == fc.StructuredCursor(
+        url, 50, "parcels"
+    )
 
 
 @pytest.mark.parametrize(
@@ -59,7 +61,7 @@ def test_structured_round_trip() -> None:
 )
 def test_structured_url_on_another_origin_is_rejected(url: str) -> None:
     with pytest.raises(fc.CursorError):
-        decode(fc.encode_structured(url, 50))
+        decode(fc.encode_structured(url, 50, "parcels"))
 
 
 @pytest.mark.parametrize(
@@ -76,13 +78,13 @@ def test_structured_url_on_another_origin_is_rejected(url: str) -> None:
     ],
 )
 def test_structured_url_must_be_an_items_endpoint(path: str) -> None:
-    value = fc.encode_structured(f"https://features.example.com{path}", 50)
+    value = fc.encode_structured(f"https://features.example.com{path}", 50, "parcels")
     with pytest.raises(fc.CursorError):
         decode(value)
 
 
 def test_structured_cursor_without_ogc_server_is_rejected() -> None:
-    value = fc.encode_structured(f"{OGC}/collections/x/items", 50)
+    value = fc.encode_structured(f"{OGC}/collections/parcels/items", 50, "parcels")
     with pytest.raises(fc.CursorError):
         fc.decode(value, "", 500, LAYERS)
 
@@ -144,14 +146,16 @@ def test_empty_known_list_rejects_every_named_layer() -> None:
 
 
 def test_structured_cursor_with_credentialed_server() -> None:
-    url = "https://features.example.com/ogc/collections/x/items?offset=50"
-    value = fc.encode_structured(url, 50)
+    url = "https://features.example.com/ogc/collections/parcels/items?offset=50"
+    value = fc.encode_structured(url, 50, "parcels")
     decoded = fc.decode(value, "https://u:p@features.example.com/ogc", 500, LAYERS)
-    assert decoded == fc.StructuredCursor(url, 50)
+    assert decoded == fc.StructuredCursor(url, 50, "parcels")
     with pytest.raises(fc.CursorError):
         fc.decode(
             fc.encode_structured(
-                "https://u:p@features.example.com/ogc/collections/x/items", 50
+                "https://u:p@features.example.com/ogc/collections/parcels/items",
+                50,
+                "parcels",
             ),
             "https://features.example.com/ogc",
             500,
@@ -168,4 +172,25 @@ def test_structured_cursor_with_credentialed_server() -> None:
 )
 def test_malformed_structured_url_is_a_cursor_error(url: str) -> None:
     with pytest.raises(fc.CursorError):
-        decode(fc.encode_structured(url, 50))
+        decode(fc.encode_structured(url, 50, "parcels"))
+
+
+@pytest.mark.parametrize(
+    "url, layer",
+    [
+        (f"{OGC}/collections/parcels/items", "secret"),
+        (f"{OGC}/collections/roads/items", "parcels"),
+        (f"{OGC}/collections/%2e%2e/items", "parcels"),
+    ],
+)
+def test_structured_layer_must_be_known_and_match_the_link(
+    url: str, layer: str
+) -> None:
+    with pytest.raises(fc.CursorError):
+        decode(fc.encode_structured(url, 50, layer))
+
+
+def test_structured_layer_with_quoted_id() -> None:
+    url = f"{OGC}/collections/ns%3Aroads/items?offset=50"
+    value = fc.encode_structured(url, 50, "ns:roads")
+    assert decode(value, known={"ns:roads"}).layer == "ns:roads"

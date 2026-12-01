@@ -149,8 +149,8 @@ def with_feature_layers(prompt: str, layers: Sequence[Any]) -> str:
         return prompt
     lines = []
     for layer in layers[:MAX_PROMPT_LAYERS]:
-        title = _one_line(layer.title) or layer.layer
-        line = f"- {_one_line(layer.layer)}: {title}"
+        layer_id = _one_line(layer.layer)
+        line = f"- {layer_id}: {_one_line(layer.title) or layer_id}"
         description = _one_line(layer.description)
         if description:
             line += f" - {description[:MAX_LAYER_DESCRIPTION]}"

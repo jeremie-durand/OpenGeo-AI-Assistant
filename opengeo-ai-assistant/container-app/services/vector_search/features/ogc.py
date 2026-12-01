@@ -133,7 +133,7 @@ def same_server(base: str, href: Optional[str]) -> Optional[str]:
     base path with no `.` or `..` segment (also percent-encoded); userinfo is
     ignored on both sides and dropped from the result.
     """
-    if not href:
+    if not isinstance(href, str) or not href:
         return None
     try:
         resolved = urljoin(f"{base.rstrip('/')}/", href)

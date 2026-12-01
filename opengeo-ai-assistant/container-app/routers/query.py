@@ -11,6 +11,7 @@ import app_state
 from fastapi import APIRouter, HTTPException
 from quickstart_cache import is_quickstart_query
 from request_models import ComparisonQueryRequest, QueryRequest
+from services.query_pipeline.features import run_feature_search
 from services.query_pipeline.intake import (
     apply_session_bbox_override,
     start_query,
@@ -46,8 +47,9 @@ router = APIRouter()
 async def unified_query_processor(body: QueryRequest) -> Dict[str, Any]:
     """Answer a natural-language query by running the services.query_pipeline stages.
 
-    Order: intake, quickstart fast path, RouterAgent, early intents (vision,
-    contextual), translation, STAC search, message, tile rendering, response.
+    Order: intake, quickstart fast path, RouterAgent, feature search,
+    early intents (vision, contextual), translation, STAC search, message,
+    tile rendering, response.
     A dashboard current-view search or dashboard question skips the fast path
     and the RouterAgent.
     """
@@ -72,6 +74,10 @@ async def unified_query_processor(body: QueryRequest) -> Dict[str, Any]:
             if state.classification
             else None
         )
+        early_response = await run_feature_search(state)
+        if early_response is not None:
+            return early_response
+
         logger.info(
             f"[SEARCH] SEMANTIC_KERNEL_AVAILABLE: {app_state.SEMANTIC_KERNEL_AVAILABLE}"
         )

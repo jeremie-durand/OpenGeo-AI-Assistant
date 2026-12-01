@@ -5,7 +5,7 @@ import binascii
 import json
 from dataclasses import dataclass
 from typing import Any, Collection, Dict, List, Optional, Sequence, Union
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from pydantic import TypeAdapter, ValidationError
 from request_models import Bbox
@@ -41,6 +41,7 @@ class StructuredCursor:
 
     url: str
     offset: int
+    layer: str
 
 
 Cursor = Union[SemanticCursor, StructuredCursor]
@@ -66,9 +67,9 @@ def encode_semantic(
     )
 
 
-def encode_structured(url: str, offset: int) -> str:
-    """Return the cursor of a structured search's next page."""
-    return _encode({"m": METHOD_STRUCTURED, "u": url, "o": offset})
+def encode_structured(url: str, offset: int, layer: str) -> str:
+    """Return the cursor of a structured search's next page of *layer*."""
+    return _encode({"m": METHOD_STRUCTURED, "u": url, "o": offset, "l": layer})
 
 
 def _encode(payload: Dict[str, Any]) -> str:
@@ -99,7 +100,7 @@ def decode(
     if method == METHOD_SEMANTIC:
         return _semantic(payload, offset, known_layers)
     if method == METHOD_STRUCTURED:
-        return _structured(payload, offset, ogc_url)
+        return _structured(payload, offset, ogc_url, known_layers)
     raise CursorError("Cursor method is unknown.")
 
 
@@ -164,20 +165,34 @@ def _datetime(value: Any) -> Optional[str]:
     return value
 
 
-def _structured(payload: Dict[str, Any], offset: int, ogc_url: str) -> StructuredCursor:
-    """Validate that a structured cursor stays on the OGC API origin."""
-    url = payload.get("u")
+def _structured(
+    payload: Dict[str, Any],
+    offset: int,
+    ogc_url: str,
+    known_layers: Collection[str],
+) -> StructuredCursor:
+    """Validate that a structured cursor stays on a known layer's items.
+
+    The link must be on the OGC API origin, under its base path, and name the
+    cursor's layer, which must be a known layer.
+    """
+    url, layer = payload.get("u"), payload.get("l")
     if not ogc_url or not isinstance(url, str):
         raise CursorError("Cursor next link is invalid.")
+    if not isinstance(layer, str) or layer not in set(known_layers):
+        raise CursorError("Cursor names an unknown layer.")
     try:
         has_userinfo = urlsplit(url).username is not None
     except ValueError:
         raise CursorError("Cursor next link is invalid.") from None
     if has_userinfo or same_server(ogc_url, url) != url:
         raise CursorError("Cursor next link is not on the configured server.")
-    if not _is_items_path(urlsplit(url).path, urlsplit(ogc_url).path):
+    path = urlsplit(url).path
+    if not _is_items_path(path, urlsplit(ogc_url).path):
         raise CursorError("Cursor next link is not an items endpoint.")
-    return StructuredCursor(url=url, offset=offset)
+    if unquote(path.rstrip("/").split("/")[-2]) != layer:
+        raise CursorError("Cursor next link does not match its layer.")
+    return StructuredCursor(url=url, offset=offset, layer=layer)
 
 
 def _is_items_path(path: str, base_path: str) -> bool:

@@ -161,6 +161,9 @@ def build_complete_response(state: QueryState) -> Dict[str, Any]:
         },
     }
 
+    if state.map_data is not None:
+        complete_response["map_data"] = state.map_data
+
     # [MICRO] TRACE: Final response summary
     log_pipeline_step(
         state.pipeline_session_id,

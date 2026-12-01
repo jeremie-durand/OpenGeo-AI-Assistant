@@ -382,6 +382,8 @@ def test_credentials_are_sent_as_auth_and_next_links_kept() -> None:
         ("https://h/ogc", "http://h/ogc/collections/a/items", None),
         ("https://h/ogc", "ftp://h/ogc/x", None),
         ("https://h/ogc", None, None),
+        ("https://h/ogc", 5, None),
+        ("https://h/ogc", ["https://h/ogc/collections/a/items"], None),
         ("http://h/ogc", "http://h:abc/ogc/collections/a/items", None),
         ("http://h/ogc", "http://h:99999/ogc/collections/a/items", None),
         ("http://h/ogc", "http://[::1/ogc/collections/a/items", None),
