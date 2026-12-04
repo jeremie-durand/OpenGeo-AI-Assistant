@@ -64,8 +64,8 @@ Rules:
   search_text is the topic to search for, without place or dates.
 - datetime is an RFC 3339 instant or interval with ".." for an open end
   (e.g. "2024-01-01/2024-12-31"), or null.
-- place is the place name in the question with the region or country it names
-  (e.g. "Sherbrooke, Quebec"), or null.
+- place is the place name in the question, or null. Include a region or country
+  only if the question states one (e.g. "Sherbrooke, Quebec").
 
 Respond with ONLY valid JSON:
 {{"method": "semantic" | "structured", "layers": ["layer id"], "search_text": "...",

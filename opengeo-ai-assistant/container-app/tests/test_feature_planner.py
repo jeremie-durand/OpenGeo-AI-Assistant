@@ -153,6 +153,6 @@ def test_prompt_lists_layers_and_queryables() -> None:
 
 
 def test_prompt_asks_to_keep_the_region_of_the_place() -> None:
-    prompt = planner.build_prompt("reports in Sherbrooke, Quebec", BOTH, {}, None)
-    assert "with the region or country it names" in prompt
-    assert '"Sherbrooke, Quebec"' in prompt
+    prompt = planner.build_prompt("reports in Magog", BOTH, {}, None)
+    assert "Include a region or country\n  only if the question states one" in prompt
+    assert '(e.g. "Sherbrooke, Quebec")' in prompt
