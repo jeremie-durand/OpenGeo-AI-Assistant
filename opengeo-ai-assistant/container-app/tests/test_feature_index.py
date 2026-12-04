@@ -277,3 +277,20 @@ def test_vector_api_url_wires_the_ogc_client() -> None:
 def test_no_ogc_client_without_vector_api_url() -> None:
     index = fi.FeatureIndex(FeatureSettings.from_env({}))
     assert index.ogc is None and index._ogc_layers is None
+
+
+def test_failure_logs_and_state_mask_urls(caplog) -> None:
+    backend = FakeBackend()
+    backend.failure = BackendConfigError("no view at postgresql://u:secret@db/geo")
+
+    async def offline() -> List[FeatureLayer]:
+        raise BackendUnavailableError("https://ogc.example.com/x?token=abc123 down")
+
+    env = {**STORE_ENV, "VECTOR_API_URL": "https://ogc.example.com"}
+    index = make(env=env, backend=backend, ogc_layers=offline)
+    with caplog.at_level("INFO", logger=fi.__name__):
+        run(index.check())
+    assert "secret" not in caplog.text and "abc123" not in caplog.text
+    assert "db/geo" in caplog.text and "ogc.example.com" in caplog.text
+    assert "secret" not in (index.reason or "")
+    assert "abc123" not in (index.structured_reason or "")

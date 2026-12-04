@@ -26,7 +26,7 @@ from .documents import (
     normalize_bbox,
     parse_instant,
 )
-from .settings import mask_url
+from .settings import mask_url, scrub_urls
 
 logger = logging.getLogger(__name__)
 
@@ -205,7 +205,8 @@ async def _has_tilejson(
                 f"{base}/collections/{quote(collection_id, safe='')}/items?limit=1",
             )
         except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as exc:
-            logger.info(f"[VS] No sample item for {collection_id}: {exc}")
+            reason = scrub_urls(str(exc))
+            logger.info(f"[VS] No sample item for {collection_id}: {reason}")
             return False
     features = page.get("features") or []
     assets = (features[0].get("assets") or {}) if features else {}

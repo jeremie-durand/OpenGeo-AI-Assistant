@@ -147,7 +147,8 @@ class FeatureIndex:
         self.structured_reason = None
 
     def _set_status(self, status: str, reason: Optional[str] = None) -> None:
-        """Move the semantic side to *status*, logging transitions."""
+        """Move the semantic side to *status*, logging transitions (URLs masked)."""
+        reason = scrub_urls(reason) if reason else reason
         if status != self.status or reason != self.reason:
             suffix = f": {reason}" if reason else ""
             logger.info(f"[FS] semantic feature search {status}{suffix}")
@@ -202,8 +203,8 @@ class FeatureIndex:
 
 
 def _reason(exc: BaseException) -> str:
-    """Return a readable reason for *exc*."""
-    return str(exc) or exc.__class__.__name__
+    """Return a readable reason for *exc*, with URL credentials masked."""
+    return scrub_urls(str(exc)) or exc.__class__.__name__
 
 
 _index: Optional[FeatureIndex] = None

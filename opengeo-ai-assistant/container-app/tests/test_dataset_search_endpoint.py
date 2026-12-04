@@ -138,6 +138,16 @@ def test_backend_failure_during_request_is_503(ready, monkeypatch) -> None:
     assert "HTTP 500" not in detail
 
 
+def test_backend_failure_log_masks_urls(ready, monkeypatch, caplog) -> None:
+    async def fail(query: SearchQuery) -> List[BackendHit]:
+        raise BackendUnavailableError("down: https://u:secret@retriever.example/s")
+
+    monkeypatch.setattr(ready._backend, "search", fail)
+    with caplog.at_level("WARNING"):
+        assert post({"query": "fires"}).status_code == 503
+    assert "secret" not in caplog.text and "retriever.example" in caplog.text
+
+
 def test_works_with_misconfigured_llm(ready, monkeypatch) -> None:
     monkeypatch.setenv("LLM_API_KEY", "")
     monkeypatch.setenv("LLM_PROVIDER", "nonsense")

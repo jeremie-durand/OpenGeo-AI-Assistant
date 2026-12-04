@@ -157,7 +157,8 @@ class VectorIndex:
         return info
 
     def _set_status(self, status: str, reason: Optional[str] = None) -> None:
-        """Move to *status*, logging transitions."""
+        """Move to *status*, logging transitions (URL credentials masked)."""
+        reason = scrub_urls(reason) if reason else reason
         if status != self.status or reason != self.reason:
             logger.info(f"[VS] vector search {status}{f': {reason}' if reason else ''}")
         self.status = status
@@ -242,7 +243,8 @@ class VectorIndex:
         if keep:
             report.removed = await self._backend.delete_missing(keep)
         self.count = len(keep)
-        self.last_error = "; ".join(e for e in (pc_reason, private_error) if e) or None
+        errors = "; ".join(e for e in (pc_reason, private_error) if e)
+        self.last_error = scrub_urls(errors) or None
         logger.info(f"[VS] index built: {report}")
         return report
 
@@ -359,8 +361,8 @@ class VectorIndex:
 
 
 def _reason(exc: BaseException) -> str:
-    """Return a readable reason for *exc*."""
-    return str(exc) or exc.__class__.__name__
+    """Return a readable reason for *exc*, with URL credentials masked."""
+    return scrub_urls(str(exc)) or exc.__class__.__name__
 
 
 def _same_vector(
