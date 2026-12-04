@@ -2,7 +2,6 @@
 
 import asyncio
 import logging
-import re
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from ..backends.base import (
@@ -12,7 +11,7 @@ from ..backends.base import (
     FeatureQuery,
 )
 from ..embedders import Embedder, shared_embedder
-from ..settings import mask_url
+from ..settings import scrub_urls
 from .contract import FeatureHits, FeatureLayer
 from .ogc import OgcFeaturesClient
 from .settings import FeatureSettings
@@ -24,7 +23,6 @@ STATUS_BUILDING = "building"
 STATUS_READY = "ready"
 STATUS_DEGRADED = "degraded"
 CHECK_INTERVAL_SECONDS = 5 * 60
-URL_RE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s'\"<>]+")
 
 OgcLayerSource = Callable[[], Awaitable[List[FeatureLayer]]]
 
@@ -201,15 +199,6 @@ class FeatureIndex:
             return "The feature search index is not ready yet."
         reason = scrub_urls(self.reason) if self.reason else "unknown reason"
         return f"Feature search is degraded: {reason}"
-
-
-def scrub_urls(text: str) -> str:
-    """Mask credentials and query values of every URL quoted in *text*.
-
-    Only URL-shaped secrets are covered: a key=value DSN quoted in an error,
-    or a password with an unencoded `/`, is not recognised.
-    """
-    return URL_RE.sub(lambda match: mask_url(match.group(0)), text)
 
 
 def _reason(exc: BaseException) -> str:

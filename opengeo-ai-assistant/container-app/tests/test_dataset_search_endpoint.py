@@ -120,6 +120,13 @@ def test_degraded_is_503(ready) -> None:
     assert "PostgreSQL is unreachable" in response.json()["detail"]
 
 
+def test_degraded_503_masks_urls_in_reason(ready) -> None:
+    ready.status = STATUS_DEGRADED
+    ready.reason = "cannot reach postgresql://user:secret@db:5432/geo"
+    detail = post({"query": "fires"}).json()["detail"]
+    assert "secret" not in detail and "db:5432/geo" in detail
+
+
 def test_backend_failure_during_request_is_503(ready, monkeypatch) -> None:
     async def fail(query: SearchQuery) -> List[BackendHit]:
         raise BackendUnavailableError("The HTTP retriever answered HTTP 500.")

@@ -28,6 +28,7 @@ from .settings import (
     BACKEND_POSTGRES,
     MODE_EXTERNAL,
     VectorSearchSettings,
+    scrub_urls,
 )
 
 logger = logging.getLogger(__name__)
@@ -150,9 +151,9 @@ class VectorIndex:
         if self.count is not None:
             info["document_count"] = self.count
         if self.reason and self.status == STATUS_DEGRADED:
-            info["reason"] = self.reason
+            info["reason"] = scrub_urls(self.reason)
         if self.last_error:
-            info["last_error"] = self.last_error
+            info["last_error"] = scrub_urls(self.last_error)
         return info
 
     def _set_status(self, status: str, reason: Optional[str] = None) -> None:
@@ -353,7 +354,8 @@ class VectorIndex:
             return "Vector search is disabled (VECTOR_SEARCH_ENABLED=false)."
         if self.status == STATUS_BUILDING:
             return "The vector search index is still building."
-        return f"Vector search is degraded: {self.reason or 'unknown reason'}"
+        reason = scrub_urls(self.reason) if self.reason else "unknown reason"
+        return f"Vector search is degraded: {reason}"
 
 
 def _reason(exc: BaseException) -> str:

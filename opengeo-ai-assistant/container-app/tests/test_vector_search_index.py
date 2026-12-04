@@ -250,6 +250,16 @@ def test_describe_masks_credentials() -> None:
     assert "secret" not in str(vi.VectorIndex(settings).describe())
 
 
+def test_describe_masks_urls_in_reason_and_last_error() -> None:
+    index = vi.VectorIndex(VectorSearchSettings.from_env({}))
+    index.status = vi.STATUS_DEGRADED
+    index.reason = "cannot reach postgresql://user:secret@db/geo"
+    index.last_error = "Refresh failed: https://stac.example.com/x?token=abc123"
+    text = str(index.describe())
+    assert "secret" not in text and "abc123" not in text
+    assert "db/geo" in text
+
+
 def test_get_index_is_a_singleton() -> None:
     vi.reset_index()
     assert vi.get_index() is vi.get_index()
