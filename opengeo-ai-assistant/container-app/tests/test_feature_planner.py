@@ -150,3 +150,9 @@ def test_prompt_lists_layers_and_queryables() -> None:
         in prompt
     )
     assert 'The router detected the place "Magog".' in prompt
+
+
+def test_prompt_asks_to_keep_the_region_of_the_place() -> None:
+    prompt = planner.build_prompt("reports in Sherbrooke, Quebec", BOTH, {}, None)
+    assert "with the region or country it names" in prompt
+    assert '"Sherbrooke, Quebec"' in prompt
