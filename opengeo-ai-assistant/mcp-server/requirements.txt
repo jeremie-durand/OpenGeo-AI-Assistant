@@ -5,6 +5,8 @@
 
 # Web framework for HTTP bridge
 fastapi>=0.165.0
+# opentelemetry 1.46 breaks FastAPI telemetry's get_logger() call (#381)
+opentelemetry-api>=1.44.0,<1.46
 uvicorn[standard]>=0.54.0
 
 # Core dependencies  

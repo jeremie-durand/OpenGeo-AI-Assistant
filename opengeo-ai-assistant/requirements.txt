@@ -10,6 +10,9 @@ numpy==2.5.5
 openai==3.57.0
 anthropic==2.3.0
 semantic-kernel==1.47.0
+# opentelemetry 1.46 breaks FastAPI telemetry's get_logger() call (#381)
+opentelemetry-api==1.45.3
+opentelemetry-sdk==1.45.3
 planetary-computer==1.0.0
 pystac-client==0.9.1
 stac-pydantic==3.7.2
