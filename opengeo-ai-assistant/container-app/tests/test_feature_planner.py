@@ -152,7 +152,8 @@ def test_prompt_lists_layers_and_queryables() -> None:
     assert 'The router detected the place "Magog".' in prompt
 
 
-def test_prompt_asks_to_keep_the_region_of_the_place() -> None:
+def test_prompt_keeps_only_a_stated_region() -> None:
     prompt = planner.build_prompt("reports in Magog", BOTH, {}, None)
-    assert "Include a region or country\n  only if the question states one" in prompt
+    assert "Include a region or country" in prompt
+    assert "only if the question states one" in prompt
     assert '(e.g. "Sherbrooke, Quebec")' in prompt
