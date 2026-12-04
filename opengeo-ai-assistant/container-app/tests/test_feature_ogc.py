@@ -114,9 +114,25 @@ def test_collections_become_structured_layers() -> None:
     layers = serve(Stub(), lambda client: client.collections())
     assert [(layer.layer, layer.label, layer.method) for layer in layers] == [
         ("parcels", "Parcels", "structured"),
-        ("roads", "roads", "structured"),
+        ("roads", "Roads", "structured"),
     ]
     assert layers[0].description == "Cadastre"
+
+
+@pytest.mark.parametrize(
+    ("layer_id", "title", "expected"),
+    [
+        ("public.flood_reports", "public.flood_reports", "Flood reports"),
+        ("public.flood_reports", "", "Flood reports"),
+        ("land-use", None, "Land use"),
+        ("parcels", "Cadastre parcels", "Cadastre parcels"),
+        ("public._", "", "public._"),
+    ],
+)
+def test_layer_title_is_readable_when_missing_or_the_id(
+    layer_id: str, title: Any, expected: str
+) -> None:
+    assert ogc.layer_title(layer_id, title) == expected
 
 
 def test_collections_without_list_is_unavailable() -> None:

@@ -264,7 +264,9 @@ satellite collection keyword), or when its LLM step picks one of your layers;
 questions carrying a feature id block ("Parcel ID: …") keep their existing route.
 Give layers the titles users say ("Flood reports" rather than `fr_2024_v2`):
 titles come from the PostgreSQL `opengeo_search_feature_layers` view, the HTTP
-retriever's layer list or the OGC collection titles; on Parquet and MongoDB the
+retriever's layer list or the OGC collection titles (an OGC collection with no
+title, or titled with its id as TiPg does, is shown from its id: `public.flood_reports`
+becomes "Flood reports"); on Parquet and MongoDB the
 layer id is the name the router matches, so make it a readable phrase such as
 `flood reports`. The answer summarises the top matches using
 only their `properties`, which are sent to the configured LLM provider: expose in

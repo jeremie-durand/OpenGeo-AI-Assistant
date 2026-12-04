@@ -229,7 +229,7 @@ class OgcFeaturesClient:
                 FeatureLayer(
                     layer=layer_id,
                     method=METHOD_STRUCTURED,
-                    title=_text(item.get("title")),
+                    title=layer_title(layer_id, item.get("title")),
                     description=_text(item.get("description")),
                 )
             )
@@ -340,6 +340,19 @@ def _feature_hit(layer: str) -> Any:
         )
 
     return convert
+
+
+def layer_title(layer_id: str, title: Any) -> str:
+    """Return *title*, or a readable title when it is missing or the id itself.
+
+    Servers like TiPg title a collection with its id ("public.flood_reports");
+    the schema prefix is dropped and separators become spaces ("Flood reports").
+    """
+    text = _text(title).strip()
+    if text and text != layer_id:
+        return text
+    words = re.sub(r"[_\-\s]+", " ", layer_id.rsplit(".", 1)[-1]).strip()
+    return words[:1].upper() + words[1:] if words else layer_id
 
 
 def _text(value: Any) -> str:
