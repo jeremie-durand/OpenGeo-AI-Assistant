@@ -25,6 +25,7 @@ logger = logging.getLogger(__name__)
 
 QUERYABLES_TTL_SECONDS = 10 * 60
 MAX_LAYERS = 200
+DEFAULT_SCHEMA_PREFIX = "public."
 GEOJSON_ACCEPT = "application/geo+json, application/json;q=0.9"
 CQL2_KEYWORDS = {
     "and",
@@ -345,13 +346,15 @@ def _feature_hit(layer: str) -> Any:
 def layer_title(layer_id: str, title: Any) -> str:
     """Return *title*, or a readable title when it is missing or the id itself.
 
-    Servers like TiPg title a collection with its id ("public.flood_reports");
-    the schema prefix is dropped and separators become spaces ("Flood reports").
+    Servers like TiPg title a collection with its id ("public.flood_reports").
+    Only PostgreSQL's default schema prefix "public." is dropped; other dots and
+    separators become spaces ("roads.v2" -> "Roads v2").
     """
     text = _text(title).strip()
     if text and text != layer_id:
         return text
-    words = re.sub(r"[_\-\s]+", " ", layer_id.rsplit(".", 1)[-1]).strip()
+    name = layer_id.removeprefix(DEFAULT_SCHEMA_PREFIX)
+    words = re.sub(r"[._\-\s]+", " ", name).strip()
     return words[:1].upper() + words[1:] if words else layer_id
 
 

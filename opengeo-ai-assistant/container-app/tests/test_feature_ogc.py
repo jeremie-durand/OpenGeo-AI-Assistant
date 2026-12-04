@@ -127,6 +127,9 @@ def test_collections_become_structured_layers() -> None:
         ("land-use", None, "Land use"),
         ("parcels", "Cadastre parcels", "Cadastre parcels"),
         ("public._", "", "public._"),
+        ("roads.v2", "", "Roads v2"),
+        ("gis.parcels", "gis.parcels", "Gis parcels"),
+        ("parcels.2024", None, "Parcels 2024"),
     ],
 )
 def test_layer_title_is_readable_when_missing_or_the_id(
