@@ -120,6 +120,13 @@ def test_degraded_is_503(ready) -> None:
     assert "PostgreSQL is unreachable" in response.json()["detail"]
 
 
+def test_degraded_503_masks_urls_in_reason(ready) -> None:
+    ready.status = STATUS_DEGRADED
+    ready.reason = "cannot reach postgresql://user:secret@db:5432/geo"
+    detail = post({"query": "fires"}).json()["detail"]
+    assert "secret" not in detail and "db:5432/geo" in detail
+
+
 def test_backend_failure_during_request_is_503(ready, monkeypatch) -> None:
     async def fail(query: SearchQuery) -> List[BackendHit]:
         raise BackendUnavailableError("The HTTP retriever answered HTTP 500.")
@@ -129,6 +136,16 @@ def test_backend_failure_during_request_is_503(ready, monkeypatch) -> None:
     detail = response.json()["detail"]
     assert response.status_code == 503 and "unavailable" in detail
     assert "HTTP 500" not in detail
+
+
+def test_backend_failure_log_masks_urls(ready, monkeypatch, caplog) -> None:
+    async def fail(query: SearchQuery) -> List[BackendHit]:
+        raise BackendUnavailableError("down: https://u:secret@retriever.example/s")
+
+    monkeypatch.setattr(ready._backend, "search", fail)
+    with caplog.at_level("WARNING"):
+        assert post({"query": "fires"}).status_code == 503
+    assert "secret" not in caplog.text and "retriever.example" in caplog.text
 
 
 def test_works_with_misconfigured_llm(ready, monkeypatch) -> None:

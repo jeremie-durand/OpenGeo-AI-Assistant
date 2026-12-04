@@ -217,6 +217,10 @@ export const translations: Record<Lang, Record<string, string>> = {
     'dashboard.rateLimited': 'Statistics are temporarily unavailable. Try again in a minute.',
     'dashboard.chip': 'Dashboard',
     'dashboard.chipHint': 'Figures for this dataset are sent with your next question.',
+    'features.legendTitle': 'Search results',
+    'features.loadMore': 'Load more',
+    'features.loading': 'Loading...',
+    'features.loadError': 'More results could not be loaded.',
   },
   fr: {
     'common.close': 'Fermer',
@@ -437,5 +441,9 @@ export const translations: Record<Lang, Record<string, string>> = {
     'dashboard.chip': 'Tableau de bord',
     'dashboard.chipHint':
       'Les chiffres de ce jeu de données accompagnent votre prochaine question.',
+    'features.legendTitle': 'Résultats de recherche',
+    'features.loadMore': 'Charger plus',
+    'features.loading': 'Chargement...',
+    'features.loadError': "Les résultats suivants n'ont pas pu être chargés.",
   },
 };

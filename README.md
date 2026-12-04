@@ -236,6 +236,179 @@ def search(request: Search) -> dict:
     return {"results": [{"id": h.id, "score": h.score, "title": h.title} for h in hits]}
 ```
 
+## Feature search
+
+The assistant can also search your own map features (parcels, reports,
+inspection notes...) and draw the matches on the map, for questions like
+"find the flood reports near Sherbrooke" or "parcels larger than 2 ha zoned
+agricultural in Magog". It is off until you configure one of two sources, and
+everything else keeps working as before. Every setting is in the "Feature search"
+section of [`.env.example`](.env.example).
+
+- **Semantic search** (by meaning): set `VECTOR_FEATURES_URL` to where your
+  features and their embeddings live, with the same schemes as `VECTOR_SEARCH_URL`
+  (GeoParquet file, PostgreSQL, MongoDB or your own HTTP retriever). When it is
+  empty, `VECTOR_SEARCH_URL` is reused if it is PostgreSQL, MongoDB or the HTTP
+  retriever. The similarity search always runs inside your store, which the
+  assistant only reads: your data is never copied into the assistant.
+- **Structured search** (by conditions): set `VECTOR_API_URL` to an OGC API
+  Features server (TiPg, pygeoapi, GeoServer...). The LLM writes a CQL2 text
+  `filter` (`filter-lang=cql2-text`), sent with the place's `bbox` and `datetime`
+  as separate query parameters; when the server publishes `/queryables`, property
+  names are checked against them before the request is sent. No embeddings are
+  needed.
+
+The router sends a question to feature search when it names one of your layers by
+id or title (a one-word layer name never takes a question that also names a
+satellite collection keyword), or when its LLM step picks one of your layers;
+questions carrying a feature id block ("Parcel ID: …") keep their existing route.
+Give layers the titles users say ("Flood reports" rather than `fr_2024_v2`):
+titles come from the PostgreSQL `opengeo_search_feature_layers` view, the HTTP
+retriever's layer list or the OGC collection titles (an OGC collection with no
+title, or titled with its id as TiPg does, is shown from its id without the
+`public.` schema: `public.flood_reports` becomes "Flood reports"); on Parquet and MongoDB the
+layer id is the name the router matches, so make it a readable phrase such as
+`flood reports`. The answer summarises the top matches using
+only their `properties`, which are sent to the configured LLM provider: expose in
+`properties` only what users may see. `/api/health` shows `checks.feature_search`
+(status, backend, layers, reason) without affecting the overall health.
+
+Results come back in `map_data` of the `/api/query` response as a GeoJSON
+`FeatureCollection` (`layers`, `layer_titles`, `method`, `returned`, `next`).
+Pages hold `FEATURE_SEARCH_PAGE_SIZE` features (default 50, at most 200), a search
+returns at most `FEATURE_SEARCH_MAX_RESULTS` (default 500, at most 999 on MongoDB),
+and geometries are simplified on the server (a semantic page is shortened if it
+would exceed 5 MB, the rest stays reachable with "Load more").
+`VECTOR_SEARCH_ENABLED=false` turns semantic feature search off as well. The map shows one layer with popups, fits it, and offers "Load more",
+which calls `POST /api/features/search` with the `next` cursor (no LLM call, same
+rate limit and auth as `/api/datasets/search`; 422 for a bad cursor, 503 when the
+source is unavailable).
+
+### Feature contract
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | string | unique within its layer |
+| `layer` | string | layer id |
+| `text` | string | what is embedded and searched; never shown or sent to the LLM |
+| `embedding` | vector / list of float | same model and dimension as `EMBEDDING_MODEL` |
+| `geom` | geometry in EPSG:4326 | PostGIS geometry, WKB in Parquet, GeoJSON in MongoDB |
+| `datetime` | timestamp, optional | used by time filters; undated features never match one |
+| `properties` | JSON object | the only content shown to users and the LLM |
+
+Parquet files and MongoDB documents also carry the feature's bounding box as
+numbers `minx`, `miny`, `maxx`, `maxy`; on these two backends the spatial filter
+matches that box (it can include a feature whose box, but not its shape, touches
+the area), while PostgreSQL tests the exact geometry. On MongoDB, a feature
+crossing the antimeridian is stored with `minx = -180` and `maxx = 180`.
+
+### Embedding your features
+
+`embed-features` computes the embeddings with the configured model. It works in
+batches, can be re-run safely, and only embeds rows whose text or model changed:
+
+```bash
+# PostgreSQL or MongoDB (uses VECTOR_FEATURES_URL)
+docker compose run --rm backend python -m services.vector_search.cli embed-features
+# Parquet: raw features in, contract file out
+docker compose run --rm backend python -m services.vector_search.cli embed-features \
+  --source /app/data/features_raw.parquet --out /app/data/features.parquet
+```
+
+It prints added, updated, unchanged and removed counts. It refuses the HTTP
+retriever, whose service embeds its own features.
+
+**PostgreSQL.** Expose the text to embed in a view; the command fills its own
+table `opengeo.feature_embeddings` and never writes your tables. Then join both in
+the view the assistant searches:
+
+```sql
+CREATE VIEW opengeo_feature_source AS
+SELECT 'reports' AS layer, report_id::text AS id, title || ' ' || body AS text
+FROM flood_reports;
+
+-- after the first embed-features run:
+CREATE VIEW opengeo_search_features AS
+SELECT r.report_id::text AS id, 'reports' AS layer, r.title || ' ' || r.body AS text,
+       e.embedding::vector(384) AS embedding,       -- same model as EMBEDDING_MODEL
+       r.geom,                                      -- geometry(…, 4326)
+       r.reported_at AS datetime,
+       jsonb_build_object('title', r.title, 'street', r.street) AS properties
+FROM flood_reports r
+JOIN opengeo.feature_embeddings e ON e.layer = 'reports' AND e.id = r.report_id::text;
+
+-- optional: titles and descriptions the router uses
+CREATE VIEW opengeo_search_feature_layers AS
+SELECT 'reports' AS layer, 'Flood reports' AS title,
+       'Citizen reports of flooded streets and basements' AS description;
+```
+
+A model change re-embeds every row into a staging table and swaps it in with one
+transaction, so searches never mix two models; only one run can happen at a time.
+On large tables, add an HNSW index on the same cast as your view (the column is an
+untyped `vector`, so the index needs the cast); the search uses it:
+
+```sql
+CREATE INDEX ON opengeo.feature_embeddings
+  USING hnsw ((embedding::vector(384)) vector_cosine_ops);
+```
+
+Drop it before switching to a model with another dimension, then recreate it with
+the new size (and update the cast in your view).
+
+**Parquet.** The input needs `id`, `layer`, `text` and `geom` (WKB), and may have
+`datetime` and `properties` (a JSON string). The output adds `embedding`,
+`content_hash`, `model` and `minx..maxy`, reuses the vectors of unchanged rows from
+the previous output, skips rows with an unusable geometry or a duplicate
+`(layer, id)`, and replaces the file atomically. Serve it with
+`VECTOR_FEATURES_URL=file:///app/data/features.parquet` (or upload it to S3/HTTP).
+
+**MongoDB.** Documents need `id`, `layer`, `text`, `geom` (GeoJSON) and
+`properties`; the command sets `embedding`, `content_hash`, `model` and the bbox
+fields in place. Create the vector search index on `VECTOR_FEATURES_COLLECTION`
+(default `opengeo_search_features`) named `VECTOR_FEATURES_MONGO_INDEX` (default
+`opengeo_feature_index`), with these filter fields:
+
+```json
+{
+  "fields": [
+    {"type": "vector", "path": "embedding", "numDimensions": 384, "similarity": "cosine"},
+    {"type": "filter", "path": "layer"},
+    {"type": "filter", "path": "minx"},
+    {"type": "filter", "path": "miny"},
+    {"type": "filter", "path": "maxx"},
+    {"type": "filter", "path": "maxy"},
+    {"type": "filter", "path": "datetime"}
+  ]
+}
+```
+
+A model change on MongoDB re-embeds documents batch by batch, so searches mix both
+models until the run ends; when the dimension changes, recreate the index first.
+
+### Your own HTTP retriever for features
+
+The HTTP retriever used for collections also serves features. Feature searches
+send `"kind": "features"`:
+
+```json
+{"query": "flood reports", "k": 50, "offset": 0, "kind": "features",
+ "bbox": [-72.05, 45.33, -71.8, 45.48], "datetime": "2024-01-01/..",
+ "layers": ["reports"]}
+```
+
+Answer with features best first; `id`, `layer`, `score` and a GeoJSON `geometry`
+are required, `properties` and `datetime` optional:
+
+```json
+{"results": [{"id": "r1", "layer": "reports", "score": 0.82,
+  "geometry": {"type": "Point", "coordinates": [-71.9, 45.4]},
+  "properties": {"title": "Basement flooded"}}]}
+```
+
+The layer list is requested with `{"kind": "feature_layers"}` and answered with
+`{"layers": [{"layer": "reports", "title": "Flood reports", "description": "…"}]}`.
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md)

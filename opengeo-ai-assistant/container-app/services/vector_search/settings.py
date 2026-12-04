@@ -62,6 +62,7 @@ KNOWN_ENV_KEYS = frozenset(
 FALSE_VALUES = {"false", "0", "no", "off"}
 IDENTIFIER_RE = re.compile(r"^[A-Za-z_]\w*(\.[A-Za-z_]\w*)?$")
 MASK = "***"
+URL_RE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s'\"<>]+")
 
 
 @dataclass(frozen=True)
@@ -124,6 +125,15 @@ def mask_url(url: str) -> str:
         f"{pair.split('=', 1)[0]}={MASK}" for pair in parts.query.split("&") if pair
     )
     return urlunsplit((parts.scheme, netloc, parts.path, query, parts.fragment))
+
+
+def scrub_urls(text: str) -> str:
+    """Mask credentials and query values of every URL quoted in *text*.
+
+    Only URL-shaped secrets are covered: a key=value DSN quoted in an error,
+    or a password with an unencoded `/`, is not recognised.
+    """
+    return URL_RE.sub(lambda match: mask_url(match.group(0)), text)
 
 
 def _get(env: Mapping[str, str], key: str, default: str = "") -> str:

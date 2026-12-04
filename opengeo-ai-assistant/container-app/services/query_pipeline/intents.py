@@ -21,7 +21,7 @@ def resolve_classification(state: QueryState) -> None:
     """Default to a STAC search when the RouterAgent gave no classification.
 
     The RouterAgent is the single source of truth for intent
-    (vision | stac | hybrid | contextual); the result is logged and traced.
+    (vision | stac | hybrid | contextual | feature); the result is logged and traced.
     """
     if not state.classification:
         # RouterAgent failed or wasn't available - default to STAC search

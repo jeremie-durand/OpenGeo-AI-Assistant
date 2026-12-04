@@ -30,3 +30,4 @@ class QueryState:
     response_message: str = ""
     all_tile_urls: List[Dict[str, Any]] = field(default_factory=list)
     mosaic_result: Optional[Dict[str, Any]] = None
+    map_data: Optional[Dict[str, Any]] = None

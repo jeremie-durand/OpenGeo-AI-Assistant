@@ -1597,3 +1597,242 @@ def test_empty_result_message_error_uses_rule_based_message(
     assert len(calls_named(result, "translator.generate_empty")) == 1
     assert "no results" not in result["response"]["response"]
     check(result)
+
+
+# --- feature search ---------------------------------------------------------
+
+FEATURE_ACTION = {
+    "action_type": "feature_search",
+    "layers": ["reports"],
+    "location": "Sherbrooke",
+}
+SHERBROOKE_BBOX = [-72.05, 45.33, -71.8, 45.48]
+SHERBROOKE_BOUNDS = {
+    "west": -71.95,
+    "south": 45.38,
+    "east": -71.85,
+    "north": 45.42,
+    "center_lat": 45.4,
+    "center_lng": -71.9,
+}
+
+
+class FakeFeatureIndex:
+    """A ready feature index: canned layers, semantic rows and OGC pages."""
+
+    def __init__(
+        self,
+        calls: List[Any],
+        total: int = 3,
+        error: Optional[Exception] = None,
+        ogc_page: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        from services.vector_search.features.contract import FeatureLayer
+        from services.vector_search.features.settings import FeatureSettings
+
+        self.calls = calls
+        self.total = total
+        self.error = error
+        self.settings = FeatureSettings.from_env(
+            {
+                "VECTOR_FEATURES_URL": "postgresql://db/geo",
+                "VECTOR_API_URL": "https://ogc.example.com",
+            }
+        )
+        self.available = True
+        self.layers = [
+            FeatureLayer("reports", "semantic", "Flood reports"),
+            FeatureLayer("parcels", "structured", "Parcels"),
+        ]
+        self.ogc = SimpleNamespace(
+            queryables=self._queryables, search_items=self._search_items
+        )
+        self.ogc_page = ogc_page
+
+    @staticmethod
+    def _hit(i: int, layer: str, score: Optional[float]) -> Any:
+        from services.vector_search.features.contract import FeatureHit
+        from shapely.geometry import Point
+
+        properties = {"name": f"Report {i}", "depth_cm": 10 + i}
+        return FeatureHit(
+            layer, str(i), Point(-71.9 + i / 100, 45.4), properties, score
+        )
+
+    async def search(self, query: Any) -> Any:
+        from services.vector_search.features.contract import FeatureHits
+
+        self.calls.append(
+            [
+                "feature_index.search",
+                {
+                    "text": query.text,
+                    "k": query.k,
+                    "offset": query.offset,
+                    "layers": list(query.layers),
+                    "bbox": list(query.bbox) if query.bbox else None,
+                    "datetime": query.datetime_text,
+                },
+            ]
+        )
+        if self.error:
+            raise self.error
+        rows = range(query.offset, min(query.offset + query.k, self.total))
+        hits = (self._hit(i, "reports", 0.9 - i / 1000) for i in rows)
+        return FeatureHits(hits, scanned=len(rows))
+
+    async def _queryables(self, layer: str) -> List[str]:
+        self.calls.append(["ogc.queryables", layer])
+        return ["area_ha", "zoning"]
+
+    async def _search_items(self, layer: str, limit: int, **kwargs: Any) -> Any:
+        from services.vector_search.features.contract import FeaturePage
+
+        self.calls.append(
+            ["ogc.search_items", {"layer": layer, "limit": limit, **kwargs}]
+        )
+        page = self.ogc_page or {}
+        hits = [self._hit(i, layer, None) for i in range(page.get("count", 1))]
+        return FeaturePage(hits, bool(page.get("next")), page.get("next"))
+
+
+def feature_mode(
+    harness: Harness,
+    monkeypatch: pytest.MonkeyPatch,
+    plan: Dict[str, Any],
+    summary: Any = "Three flood reports were found near Sherbrooke.",
+    **index_options: Any,
+) -> FakeFeatureIndex:
+    """Route to feature search with a fake index, planner LLM and summary LLM."""
+    from services.query_pipeline import features as stage
+    from services.vector_search.features import answer, planner
+
+    harness.ai_mode(action=FEATURE_ACTION)
+    index = FakeFeatureIndex(harness.calls, **index_options)
+
+    async def plan_llm(prompt: str) -> str:
+        harness.calls.append(["llm.feature_plan", prompt])
+        return json.dumps(plan)
+
+    async def summary_llm(prompt: str) -> str:
+        harness.calls.append(["llm.feature_summary", prompt])
+        if isinstance(summary, Exception):
+            raise summary
+        return summary
+
+    monkeypatch.setattr(stage, "get_feature_index", lambda: index)
+    monkeypatch.setattr(planner, "_llm_complete", plan_llm)
+    monkeypatch.setattr(answer, "_llm_complete", summary_llm)
+    return index
+
+
+SEMANTIC_PLAN = {
+    "method": "semantic",
+    "layers": ["reports"],
+    "search_text": "flood reports",
+    "cql2": None,
+    "datetime": None,
+    "place": "Sherbrooke",
+}
+
+
+def test_feature_search_semantic_results(
+    harness: Harness, check: Callable, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    feature_mode(harness, monkeypatch, SEMANTIC_PLAN, total=60)
+    harness.location_bbox = SHERBROOKE_BBOX
+    result = harness.run(
+        query="find the flood reports near Sherbrooke", session_id=SESSION
+    )
+    data = result["response"]["map_data"]
+    assert data["method"] == "semantic" and data["returned"] == 50
+    assert data["next"] is not None
+    assert calls_named(result, "feature_index.search")[0]["bbox"] == SHERBROOKE_BBOX
+    assert not calls_named(result, "translator.translate_query")
+    summary_prompt = calls_named(result, "llm.feature_summary")[0]
+    assert "embedding" not in summary_prompt
+    check(result)
+
+
+def test_feature_search_structured_filter(
+    harness: Harness, check: Callable, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan = {
+        "method": "structured",
+        "layers": ["parcels"],
+        "cql2": "area_ha > 2 AND zoning = 'agricole'",
+        "datetime": None,
+        "place": "Magog",
+    }
+    next_url = "https://ogc.example.com/collections/parcels/items?offset=50"
+    feature_mode(harness, monkeypatch, plan, ogc_page={"count": 2, "next": next_url})
+    harness.location_bbox = [-72.2, 45.2, -72.1, 45.3]
+    result = harness.run(
+        query="parcels larger than 2 ha zoned agricultural in Magog",
+        session_id=SESSION,
+    )
+    call = calls_named(result, "ogc.search_items")[0]
+    assert call["cql2"] == "area_ha > 2 AND zoning = 'agricole'"
+    assert result["response"]["map_data"]["method"] == "structured"
+    assert result["response"]["map_data"]["next"] is not None
+    check(result)
+
+
+def test_feature_search_no_matches(
+    harness: Harness, check: Callable, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    feature_mode(harness, monkeypatch, SEMANTIC_PLAN, total=0)
+    harness.location_bbox = SHERBROOKE_BBOX
+    result = harness.run(query="flood reports near Sherbrooke", session_id=SESSION)
+    assert result["response"]["map_data"]["features"] == []
+    assert result["response"]["response"] == "No matching features were found."
+    assert not calls_named(result, "llm.feature_summary")
+    check(result)
+
+
+def test_feature_search_store_timeout(
+    harness: Harness, check: Callable, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from services.vector_search.backends.base import BackendUnavailableError
+
+    feature_mode(
+        harness,
+        monkeypatch,
+        SEMANTIC_PLAN,
+        error=BackendUnavailableError("Feature search timed out."),
+    )
+    harness.location_bbox = SHERBROOKE_BBOX
+    result = harness.run(query="flood reports near Sherbrooke", session_id=SESSION)
+    assert result["response"]["success"] is True
+    assert "map_data" not in result["response"]
+    check(result)
+
+
+def test_feature_search_summary_failure(
+    harness: Harness, check: Callable, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    feature_mode(
+        harness, monkeypatch, SEMANTIC_PLAN, summary=RuntimeError("llm down"), total=12
+    )
+    harness.location_bbox = SHERBROOKE_BBOX
+    result = harness.run(query="flood reports near Sherbrooke", session_id=SESSION)
+    assert result["response"]["response"] == "Found 12 features in Flood reports."
+    assert result["response"]["map_data"]["returned"] == 12
+    check(result)
+
+
+def test_feature_search_current_view(
+    harness: Harness, check: Callable, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan = {**SEMANTIC_PLAN, "place": None}
+    feature_mode(harness, monkeypatch, plan)
+    harness.ai_mode(action={**FEATURE_ACTION, "location": None})
+    result = harness.run(
+        query="flood reports here",
+        session_id=SESSION,
+        map_bounds=SHERBROOKE_BOUNDS,
+    )
+    bbox = calls_named(result, "feature_index.search")[0]["bbox"]
+    assert bbox == [-71.95, 45.38, -71.85, 45.42]
+    assert not calls_named(result, "resolve_location_to_bbox")
+    check(result)
