@@ -8,6 +8,14 @@ from typing import Any, Collection, Dict, List, Optional, Sequence, Tuple
 import duckdb
 
 from ..documents import Interval
+from ..features.contract import (
+    BBOX_COLUMNS,
+    FEATURE_COLUMNS,
+    METHOD_SEMANTIC,
+    FeatureHits,
+    FeatureLayer,
+    make_hit,
+)
 from ..settings import mask_url
 from .base import (
     CONTRACT_COLUMNS,
@@ -15,6 +23,7 @@ from .base import (
     BackendHit,
     BackendInfo,
     BackendUnavailableError,
+    FeatureQuery,
     SearchQuery,
     StoredDocument,
     dimension_mismatch,
@@ -36,6 +45,8 @@ CREATE TABLE docs (
     model VARCHAR, content_hash VARCHAR, source VARCHAR
 )
 """
+PARQUET_FEATURE_COLUMNS = FEATURE_COLUMNS + BBOX_COLUMNS
+MAX_LAYERS = 200
 S3_SECRET_FIELDS = {
     "AWS_ACCESS_KEY_ID": "KEY_ID",
     "AWS_SECRET_ACCESS_KEY": "SECRET",
@@ -82,6 +93,49 @@ def temporal_predicate(interval: Optional[Interval]) -> Tuple[str, List[Any]]:
         clauses.append("(end_datetime IS NULL OR end_datetime >= ?)")
         params.append(start)
     return (" AND ".join(clauses) or "TRUE"), params
+
+
+def feature_spatial_predicate(bbox: Any) -> Tuple[str, List[Any]]:
+    """Return SQL matching feature boxes that hit *bbox*; NULL never matches."""
+    if bbox is None:
+        return "geom IS NOT NULL", []
+    clauses, params = [], []
+    for q_minx, q_maxx in query_lon_ranges(bbox):
+        clauses.append(
+            "((minx <= maxx AND minx <= ? AND maxx >= ?)"
+            " OR (minx > maxx AND (minx <= ? OR maxx >= ?)))"
+        )
+        params.extend([q_maxx, q_minx, q_maxx, q_minx])
+    sql = (
+        "(geom IS NOT NULL AND minx IS NOT NULL AND miny <= ? AND maxy >= ? "
+        f"AND ({' OR '.join(clauses)}))"
+    )
+    return sql, [bbox[3], bbox[1], *params]
+
+
+def feature_temporal_predicate(
+    interval: Optional[Interval],
+) -> Tuple[str, List[Any]]:
+    """Return SQL on the feature `datetime` (undated rows never match a filter)."""
+    if interval is None:
+        return "TRUE", []
+    start, end = interval
+    moment = "TRY_CAST(datetime AS TIMESTAMPTZ)"
+    clauses, params = [f"{moment} IS NOT NULL"], []
+    if start is not None:
+        clauses.append(f"{moment} >= ?")
+        params.append(start)
+    if end is not None:
+        clauses.append(f"{moment} <= ?")
+        params.append(end)
+    return " AND ".join(clauses), params
+
+
+def feature_layer_predicate(layers: Sequence[str]) -> Tuple[str, List[Any]]:
+    """Return SQL restricting rows to *layers* (all layers when empty)."""
+    if not layers:
+        return "TRUE", []
+    return f"layer IN ({', '.join('?' * len(layers))})", list(layers)
 
 
 class ParquetBackend:
@@ -272,6 +326,82 @@ class ParquetBackend:
         info = await self.describe()
         if dimension and info.dimension and info.dimension != dimension:
             raise BackendConfigError(dimension_mismatch(info.dimension, dimension))
+
+    async def search_features(self, query: FeatureQuery) -> FeatureHits:
+        """Return up to k features from `offset`, by cosine similarity."""
+        if query.vector is None:
+            raise BackendConfigError("The Parquet backend needs a query vector.")
+        if not self._exists():
+            raise BackendUnavailableError(f"{self.display_location} does not exist.")
+        return await self._run(self._search_features, query)
+
+    def _search_features(self, query: FeatureQuery) -> FeatureHits:
+        """Blocking feature similarity search."""
+        dim = len(query.vector or [])
+        spatial, spatial_params = feature_spatial_predicate(query.bbox)
+        temporal, temporal_params = feature_temporal_predicate(query.interval)
+        layers, layer_params = feature_layer_predicate(query.layers)
+        sql = (
+            "SELECT layer, CAST(id AS VARCHAR), (1 + array_cosine_similarity("
+            f"embedding::FLOAT[{dim}], ?::FLOAT[{dim}])) / 2 AS score, geom, "
+            f"properties, datetime FROM {self._source()} "
+            f"WHERE embedding IS NOT NULL AND {spatial} AND {temporal} AND {layers} "
+            "ORDER BY score DESC, layer, CAST(id AS VARCHAR) LIMIT ? OFFSET ?"
+        )
+        params = [
+            query.vector,
+            *spatial_params,
+            *temporal_params,
+            *layer_params,
+            query.k,
+            query.offset,
+        ]
+        with self._connect() as connection:
+            rows = connection.execute(sql, params).fetchall()
+        hits = (make_hit(r[0], r[1], r[3], r[4], r[2], r[5]) for r in rows)
+        return FeatureHits(hits, scanned=len(rows))
+
+    async def check_features(self, dimension: Optional[int]) -> None:
+        """Check the feature file's columns and vector dimension."""
+        if not self._exists():
+            raise BackendConfigError(f"{self.display_location} does not exist.")
+        columns = await self._run(self._columns)
+        missing = [name for name in PARQUET_FEATURE_COLUMNS if name not in columns]
+        if missing:
+            raise BackendConfigError(
+                f"{self.display_location} is missing the feature columns: "
+                f"{', '.join(missing)}."
+            )
+        stored = await self._run(self._feature_dimension)
+        if dimension and stored and stored != dimension:
+            raise BackendConfigError(dimension_mismatch(stored, dimension))
+
+    def _feature_dimension(self) -> Optional[int]:
+        """Return the vector length of one embedded row, without a full scan."""
+        sql = (
+            f"SELECT len(embedding) FROM {self._source()} "
+            "WHERE embedding IS NOT NULL LIMIT 1"
+        )
+        with self._connect() as connection:
+            row = connection.execute(sql).fetchone()
+        return row[0] if row else None
+
+    async def feature_layers(self) -> List[FeatureLayer]:
+        """Return the distinct layer values of the feature file."""
+        if not self._exists():
+            raise BackendUnavailableError(f"{self.display_location} does not exist.")
+        names = await self._run(self._feature_layers)
+        return [FeatureLayer(layer=name, method=METHOD_SEMANTIC) for name in names]
+
+    def _feature_layers(self) -> List[str]:
+        """Blocking distinct-layer query."""
+        sql = (
+            f"SELECT DISTINCT CAST(layer AS VARCHAR) AS layer FROM {self._source()} "
+            "WHERE layer IS NOT NULL ORDER BY layer LIMIT ?"
+        )
+        with self._connect() as connection:
+            rows = connection.execute(sql, [MAX_LAYERS]).fetchall()
+        return [row[0] for row in rows]
 
 
 def _document_to_row(doc: StoredDocument) -> Tuple[Any, ...]:

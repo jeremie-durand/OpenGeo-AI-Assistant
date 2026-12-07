@@ -12,6 +12,7 @@ EXPECTED_ROUTES = {
     ("GET", "/api/stac/collections"),
     ("POST", "/api/query"),
     ("POST", "/api/datasets/search"),
+    ("POST", "/api/features/search"),
     ("POST", "/api/sign-mosaic-url"),
     ("POST", "/api/stac-search"),
     ("POST", "/api/veda-search"),

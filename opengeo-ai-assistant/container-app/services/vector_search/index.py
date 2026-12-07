@@ -20,7 +20,7 @@ from .backends.base import (
     VectorBackend,
 )
 from .documents import SOURCE_PRIVATE_STAC, CollectionDocument
-from .embedders import Embedder, create_embedder
+from .embedders import Embedder, shared_embedder
 from .settings import (
     BACKEND_HTTP,
     BACKEND_MONGODB,
@@ -28,6 +28,7 @@ from .settings import (
     BACKEND_POSTGRES,
     MODE_EXTERNAL,
     VectorSearchSettings,
+    scrub_urls,
 )
 
 logger = logging.getLogger(__name__)
@@ -150,13 +151,14 @@ class VectorIndex:
         if self.count is not None:
             info["document_count"] = self.count
         if self.reason and self.status == STATUS_DEGRADED:
-            info["reason"] = self.reason
+            info["reason"] = scrub_urls(self.reason)
         if self.last_error:
-            info["last_error"] = self.last_error
+            info["last_error"] = scrub_urls(self.last_error)
         return info
 
     def _set_status(self, status: str, reason: Optional[str] = None) -> None:
-        """Move to *status*, logging transitions."""
+        """Move to *status*, logging transitions (URL credentials masked)."""
+        reason = scrub_urls(reason) if reason else reason
         if status != self.status or reason != self.reason:
             logger.info(f"[VS] vector search {status}{f': {reason}' if reason else ''}")
         self.status = status
@@ -167,7 +169,7 @@ class VectorIndex:
         if self._backend is None:
             self._backend = create_backend(self.settings)
         if self._embedder is None:
-            self._embedder = create_embedder(self.settings)
+            self._embedder = shared_embedder(self.settings)
 
     async def _dimension(self) -> Optional[int]:
         """Return the embedder's dimension, or None without an embedder."""
@@ -241,7 +243,8 @@ class VectorIndex:
         if keep:
             report.removed = await self._backend.delete_missing(keep)
         self.count = len(keep)
-        self.last_error = "; ".join(e for e in (pc_reason, private_error) if e) or None
+        errors = "; ".join(e for e in (pc_reason, private_error) if e)
+        self.last_error = scrub_urls(errors) or None
         logger.info(f"[VS] index built: {report}")
         return report
 
@@ -353,12 +356,13 @@ class VectorIndex:
             return "Vector search is disabled (VECTOR_SEARCH_ENABLED=false)."
         if self.status == STATUS_BUILDING:
             return "The vector search index is still building."
-        return f"Vector search is degraded: {self.reason or 'unknown reason'}"
+        reason = scrub_urls(self.reason) if self.reason else "unknown reason"
+        return f"Vector search is degraded: {reason}"
 
 
 def _reason(exc: BaseException) -> str:
-    """Return a readable reason for *exc*."""
-    return str(exc) or exc.__class__.__name__
+    """Return a readable reason for *exc*, with URL credentials masked."""
+    return scrub_urls(str(exc)) or exc.__class__.__name__
 
 
 def _same_vector(

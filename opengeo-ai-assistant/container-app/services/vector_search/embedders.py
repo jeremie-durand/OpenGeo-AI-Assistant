@@ -1,7 +1,7 @@
 """Embedding models: the bundled local model or an OpenAI-compatible endpoint."""
 
 import asyncio
-from typing import Any, Callable, List, Optional, Protocol
+from typing import Any, Callable, Dict, List, Optional, Protocol, Tuple
 
 from cachetools import LRUCache
 
@@ -155,3 +155,32 @@ def create_embedder(settings: VectorSearchSettings) -> Optional[Embedder]:
         )
         return OpenAIEmbedder(client)
     return None
+
+
+_shared: Dict[Tuple[str, ...], Optional[Embedder]] = {}
+
+
+def shared_embedder(settings: VectorSearchSettings) -> Optional[Embedder]:
+    """Return one embedder per model for the whole process.
+
+    The collection index and the feature index use the same EMBEDDING_*
+    settings, so they share one loaded model instead of loading it twice.
+    """
+    if not settings.uses_embedder:
+        return None
+    key = (
+        settings.provider,
+        settings.model,
+        settings.model_dir,
+        settings.embedding_base_url or "",
+        settings.embedding_api_key or "",
+        str(settings.timeout_seconds),
+    )
+    if key not in _shared:
+        _shared[key] = create_embedder(settings)
+    return _shared[key]
+
+
+def reset_shared_embedders() -> None:
+    """Forget the shared embedders (used by tests)."""
+    _shared.clear()

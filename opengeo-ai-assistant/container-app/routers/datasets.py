@@ -14,6 +14,7 @@ from services.vector_search.backends.base import (
     BackendUnavailableError,
 )
 from services.vector_search.index import get_index
+from services.vector_search.settings import scrub_urls
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -33,10 +34,10 @@ async def dataset_search(body: DatasetSearchRequest) -> DatasetSearchResponse:
             body.query, body.k, body.bbox, body.datetime, index=index
         )
     except BackendConfigError as e:
-        logger.warning(f"[VS] dataset search misconfigured: {e}")
+        logger.warning(f"[VS] dataset search misconfigured: {scrub_urls(str(e))}")
         raise HTTPException(status_code=503, detail=BACKEND_MISCONFIGURED)
     except BackendUnavailableError as e:
-        logger.warning(f"[VS] dataset search unavailable: {e}")
+        logger.warning(f"[VS] dataset search unavailable: {scrub_urls(str(e))}")
         raise HTTPException(status_code=503, detail=BACKEND_UNAVAILABLE)
     return DatasetSearchResponse(
         results=[

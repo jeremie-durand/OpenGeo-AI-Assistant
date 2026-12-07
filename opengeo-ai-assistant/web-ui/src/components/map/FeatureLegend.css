@@ -1,0 +1,46 @@
+.feature-legend {
+  position: absolute;
+  left: 12px;
+  bottom: 28px;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 60%;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.95);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  font-size: 13px;
+}
+
+.feature-legend-swatch {
+  width: 12px;
+  height: 12px;
+  border: 2px solid #d9480f;
+  border-radius: 50%;
+  background: rgba(217, 72, 15, 0.35);
+  flex: none;
+}
+
+.feature-legend button {
+  padding: 2px 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.feature-legend-error {
+  color: #c92a2a;
+}
+
+.feature-popup table {
+  border-collapse: collapse;
+  margin-top: 4px;
+}
+
+.feature-popup th,
+.feature-popup td {
+  padding: 1px 6px 1px 0;
+  text-align: left;
+  vertical-align: top;
+}

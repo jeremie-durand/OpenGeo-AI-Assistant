@@ -26,6 +26,17 @@ def _vector_search_check() -> dict:
         return {"status": "degraded", "reason": type(e).__name__}
 
 
+def _feature_search_check() -> dict:
+    """Return the feature search status; problems never fail the health check."""
+    try:
+        from services.vector_search.features.index import get_feature_index
+
+        return get_feature_index().describe()
+    except Exception as e:
+        logger.warning(f"[FS] feature search health check failed: {type(e).__name__}")
+        return {"status": "degraded", "reason": type(e).__name__}
+
+
 @router.get("/api/health")
 async def health_check():
     """Lightweight health check — no GPT calls, no verbose logging."""
@@ -86,6 +97,7 @@ async def health_check():
 
         # 4. Vector search — reported only; never changes the overall status
         checks["vector_search"] = _vector_search_check()
+        checks["feature_search"] = _feature_search_check()
 
         overall = "healthy" if all_healthy else "degraded"
         logger.info(

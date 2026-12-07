@@ -368,4 +368,12 @@ class DatasetSearchResponse(BaseModel):
     results: List[DatasetSearchResult]
 
 
+class FeatureSearchRequest(BaseModel):
+    """POST /api/features/search — the next page of a feature search."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    cursor: str = Field(min_length=1, max_length=8192)
+
+
 QueryRequest.model_rebuild()

@@ -214,3 +214,18 @@ def test_placeholder_descriptions_are_replaced(monkeypatch) -> None:
         )
     assert by_id["jrc-gsw"].title == "JRC Global Surface Water"
     assert "Lakes" in by_id["jrc-gsw"].keywords
+
+
+def test_sample_item_failure_log_masks_urls(monkeypatch, caplog) -> None:
+    async def fail(session: Any, url: str) -> Dict[str, Any]:
+        raise aiohttp.ClientError(f"cannot GET {url}?token=abc123")
+
+    monkeypatch.setattr(sources, "_get_json", fail)
+    base = "https://u:secret@stac.example.com"
+    with caplog.at_level("INFO", logger=sources.__name__):
+        found = asyncio.run(
+            sources._has_tilejson(None, base, "parcels", asyncio.Semaphore(1))
+        )
+    assert found is False
+    assert "secret" not in caplog.text and "abc123" not in caplog.text
+    assert "stac.example.com" in caplog.text

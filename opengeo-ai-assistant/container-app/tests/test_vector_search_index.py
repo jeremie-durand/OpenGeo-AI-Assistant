@@ -250,6 +250,16 @@ def test_describe_masks_credentials() -> None:
     assert "secret" not in str(vi.VectorIndex(settings).describe())
 
 
+def test_describe_masks_urls_in_reason_and_last_error() -> None:
+    index = vi.VectorIndex(VectorSearchSettings.from_env({}))
+    index.status = vi.STATUS_DEGRADED
+    index.reason = "cannot reach postgresql://user:secret@db/geo"
+    index.last_error = "Refresh failed: https://stac.example.com/x?token=abc123"
+    text = str(index.describe())
+    assert "secret" not in text and "abc123" not in text
+    assert "db/geo" in text
+
+
 def test_get_index_is_a_singleton() -> None:
     vi.reset_index()
     assert vi.get_index() is vi.get_index()
@@ -281,3 +291,18 @@ def test_restart_with_private_stac_down_keeps_private_ids(world, tmp_path) -> No
     assert "ortho" in restarted.private_ids
     assert "ortho" not in restarted.renderable_ids
     assert "ortho" in run(world["backend"].stored())
+
+
+def test_failure_logs_and_state_mask_urls(caplog) -> None:
+    backend = BrokenBackend()
+    index = _index_with(backend, Sources())
+
+    async def leaky(dimension: Optional[int]) -> None:
+        raise BackendUnavailableError("cannot reach postgresql://u:secret@db/geo")
+
+    backend.check = leaky  # type: ignore[method-assign]
+    with caplog.at_level("INFO", logger=vi.__name__):
+        run(index.start())
+    assert index.status == vi.STATUS_DEGRADED
+    assert "secret" not in caplog.text and "db/geo" in caplog.text
+    assert "secret" not in (index.reason or "")

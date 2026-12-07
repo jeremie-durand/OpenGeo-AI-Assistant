@@ -26,6 +26,7 @@ FAKE_ENV = {
     "STAC_API_URL": "http://localhost:8081",
     "VECTOR_SEARCH_ENABLED": "false",
 }
+UNSET_ENV = ("VECTOR_FEATURES_URL", "VECTOR_API_URL")
 os.environ["STAC_API_URL"] = FAKE_ENV["STAC_API_URL"]
 
 
@@ -33,6 +34,8 @@ os.environ["STAC_API_URL"] = FAKE_ENV["STAC_API_URL"]
 def patch_env(monkeypatch):
     for key, value in FAKE_ENV.items():
         monkeypatch.setenv(key, value)
+    for key in UNSET_ENV:
+        monkeypatch.delenv(key, raising=False)
 
 
 @pytest.fixture(autouse=True)
@@ -60,7 +63,13 @@ def offline_dashboard_catalog(monkeypatch):
 def reset_vector_index():
     """Rebuild the vector search index from each test's environment."""
     from services.vector_search import index as vector_index
+    from services.vector_search.embedders import reset_shared_embedders
+    from services.vector_search.features import index as feature_index
 
     vector_index.reset_index()
+    feature_index.reset_feature_index()
+    reset_shared_embedders()
     yield
     vector_index.reset_index()
+    feature_index.reset_feature_index()
+    reset_shared_embedders()

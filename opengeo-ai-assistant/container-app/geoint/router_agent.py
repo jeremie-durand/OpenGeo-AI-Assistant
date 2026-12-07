@@ -20,8 +20,9 @@ Architecture:
 import json
 import logging
 import re
+import unicodedata
 from datetime import datetime
-from typing import Annotated, Any, Dict, Optional
+from typing import Annotated, Any, Dict, List, Optional, Sequence
 
 from semantic_kernel import Kernel
 from semantic_kernel.agents import ChatCompletionAgent
@@ -64,6 +65,119 @@ _STRUCTURED_FEATURE_PATTERNS = [
     re.compile(r"\bfid\s*:\s*\S+", re.IGNORECASE),
     re.compile(r"(?:recorded\s+)?attributes\s*:\s*\n\s+\S", re.IGNORECASE),
 ]
+
+
+_WORD_RE = re.compile(r"[a-z0-9]+")
+
+
+def _fold_words(text: str) -> List[str]:
+    """Lowercase, strip accents and simple plurals, and split into words.
+
+    The plural fold only drops a trailing "s" on words longer than 3 letters:
+    "classes"/"class" or French "-x" plurals do not match, and "news" folds to
+    "new". Layer titles should use the words users say.
+    """
+    plain = unicodedata.normalize("NFKD", text.lower().replace("_", " "))
+    plain = "".join(ch for ch in plain if not unicodedata.combining(ch))
+    words = _WORD_RE.findall(plain)
+    return [w[:-1] if len(w) > 3 and w.endswith("s") else w for w in words]
+
+
+def _contains_phrase(words: Sequence[str], phrase: Sequence[str]) -> bool:
+    """Return True when *phrase* appears in *words* as consecutive words."""
+    size = len(phrase)
+    return size > 0 and any(
+        list(words[i : i + size]) == list(phrase) for i in range(len(words) - size + 1)
+    )
+
+
+def match_feature_layers(
+    query: str, layers: Sequence[Any], min_words: int = 1
+) -> List[str]:
+    """Return the ids of *layers* whose id or title the query names as a phrase.
+
+    Matching ignores case, accents and a trailing plural "s", so
+    "flood reports" matches the title "Flood report". Only phrases of at
+    least *min_words* words count.
+    """
+    words = _fold_words(query)
+    matched = []
+    for layer in layers:
+        phrases = [_fold_words(name) for name in (layer.layer, layer.title) if name]
+        if any(
+            len(phrase) >= min_words and _contains_phrase(words, phrase)
+            for phrase in phrases
+        ):
+            matched.append(layer.layer)
+    return matched
+
+
+def _has_collection_keyword(query_lower: str) -> bool:
+    """Return True when the query names a satellite collection keyword."""
+    return any(
+        re.search(r"\b" + re.escape(keyword) + r"\b", query_lower)
+        for keyword in COLLECTION_KEYWORDS
+    )
+
+
+CLASSIFICATION_JSON_MARKER = "Respond with ONLY valid JSON (no markdown):\n"
+CLASSIFICATION_JSON_SCHEMA = (
+    '{"has_collection": true/false, "collection": "matched concept or null", '
+    '"has_location": true/false, "location": "place name or null"}'
+)
+FEATURE_JSON_SCHEMA = (
+    '{"has_collection": true/false, "collection": "matched concept or null", '
+    '"has_location": true/false, "location": "place name or null", '
+    '"feature_layer": "layer id or null"}'
+)
+MAX_PROMPT_LAYERS = 50
+MAX_LAYER_DESCRIPTION = 150
+
+
+def _one_line(text: str) -> str:
+    """Collapse integrator text to one line so it cannot reshape the prompt."""
+    return " ".join((text or "").split())
+
+
+def with_feature_layers(prompt: str, layers: Sequence[Any]) -> str:
+    """Add the integrator's feature layers to the classification prompt.
+
+    Without layers the prompt is returned unchanged, so routing stays as it
+    was before feature search existed.
+    """
+    if not layers or CLASSIFICATION_JSON_MARKER not in prompt:
+        return prompt
+    lines = []
+    for layer in layers[:MAX_PROMPT_LAYERS]:
+        layer_id = _one_line(layer.layer)
+        line = f"- {layer_id}: {_one_line(layer.title) or layer_id}"
+        description = _one_line(layer.description)
+        if description:
+            line += f" - {description[:MAX_LAYER_DESCRIPTION]}"
+        lines.append(line)
+    block = (
+        "## INTEGRATOR FEATURE LAYERS (the organisation's own map features)\n"
+        + "\n".join(lines)
+        + "\nSet feature_layer to a layer id when the user asks to find or show "
+        "these features (records, reports, parcels...), not satellite imagery. "
+        "Otherwise set it to null.\n\n"
+    )
+    prompt = prompt.replace(
+        CLASSIFICATION_JSON_MARKER, block + CLASSIFICATION_JSON_MARKER
+    )
+    return prompt.replace(CLASSIFICATION_JSON_SCHEMA, FEATURE_JSON_SCHEMA)
+
+
+def _available_feature_layers() -> List[Any]:
+    """Return the searchable feature layers, or [] when feature search is off."""
+    try:
+        from services.vector_search.features.index import get_feature_index
+
+        index = get_feature_index()
+        return index.layers if index.available else []
+    except Exception as exc:
+        logger.warning(f"Feature layers unavailable: {type(exc).__name__}")
+        return []
 
 
 # ============================================================================
@@ -159,6 +273,13 @@ Based on the query and context, determine the type:
      * "Parcel ID: 4842\nDataset: bdppad_v03_an_2023_s_20250120\nRecorded attributes: ..."
      * "Feature ID: F-20391\nLayer: cadastre_urban_2024\nAttributes: ..."
    -> Call `query_gis_feature` with the collection and feature_id extracted from the query
+
+7. **FEATURE_SEARCH** - User wants to find the organisation's own map features
+   (reports, parcels, inspection notes...) by topic or by conditions, not one
+   feature by its ID and not satellite imagery
+   - Examples: "find the flood reports near Sherbrooke",
+     "inspection notes mentioning water in basements in 2024"
+   -> Call `search_features` with the question, the layer ids it names and the place
 
 ## CRITICAL RULES
 
@@ -565,6 +686,40 @@ set use_current_location=true to use the last known map viewport/bbox.""",
             }
         )
 
+    # ========================================================================
+    # TOOL 8: Integrator Feature Search
+    # ========================================================================
+
+    @kernel_function(
+        name="search_features",
+        description=(
+            "Search the organisation's own map features (reports, parcels, "
+            "notes...) by topic or by attribute conditions and draw them on the "
+            "map. Not for a single feature ID and not for satellite imagery."
+        ),
+    )
+    def search_features(
+        self,
+        query: Annotated[str, "The user's question about their features"],
+        layers: Annotated[str, "Comma-separated feature layer ids, or empty"],
+        location: Annotated[str, "The place named in the question, or empty"],
+        session_id: Annotated[str, "The session ID"],
+    ) -> str:
+        """Route the query to integrator feature search."""
+        layer_ids = [name.strip() for name in layers.split(",") if name.strip()]
+        logger.info(f" [TOOL] search_features: layers={layer_ids}")
+        self._pending_action = {
+            "action_type": "feature_search",
+            "original_query": query,
+            "layers": layer_ids,
+            "location": location or None,
+            "needs_stac_search": False,
+            "needs_vision_analysis": False,
+        }
+        return json.dumps(
+            {"status": "routed", "action": "feature_search", "layers": layer_ids}
+        )
+
 
 # ============================================================================
 # ROUTER AGENT SESSION
@@ -798,6 +953,10 @@ class RouterAgent:
                 "needs_vision_analysis": True,
                 "routing_reason": "guaranteed_vision_analytical_followup",
             }
+
+        feature_route = await self._route_feature_search(query, query_lower)
+        if feature_route is not None:
+            return feature_route
 
         # ====================================================================
         # DETERMINISTIC LOCATION PRE-CHECK (before LLM)
@@ -1152,6 +1311,10 @@ class RouterAgent:
         try:
             classification = await self._classify_query_with_llm(query)
 
+            feature_route = self._feature_route_from_llm(query, classification)
+            if feature_route is not None:
+                return feature_route
+
             has_collection = classification.get("has_collection", False)
             detected_collection = classification.get("collection")
             has_location = classification.get("has_location", False)
@@ -1221,6 +1384,73 @@ class RouterAgent:
                 "needs_stac_search": False,
                 "needs_vision_analysis": True,
             }
+
+    async def _detect_location(self, query: str, query_lower: str) -> Optional[str]:
+        """Return a place named in the query (known names first, then the LLM)."""
+        for loc in LOCATION_NAMES:
+            if loc.lower() in query_lower:
+                return loc
+        try:
+            loc_result = await self._extract_location_only(query)
+        except Exception as exc:
+            logger.warning(f"Location extraction failed: {type(exc).__name__}")
+            return None
+        return loc_result.get("location") if loc_result.get("has_location") else None
+
+    async def _route_feature_search(
+        self, query: str, query_lower: str
+    ) -> Optional[Dict[str, Any]]:
+        """Route to feature_search when the query names an integrator layer.
+
+        Runs before the location and collection keyword checks (layer names
+        like "flood reports" contain collection keywords); feature-id blocks
+        keep their own contextual route. When the query also names a satellite
+        collection keyword, only multi-word layer names count, so a one-word
+        layer id like "water" never takes "water quality" imagery queries.
+        Does nothing when no layer exists.
+        """
+        if any(p.search(query) for p in _STRUCTURED_FEATURE_PATTERNS):
+            return None
+        available = _available_feature_layers()
+        layers = match_feature_layers(query, available)
+        if not layers:
+            return None
+        if _has_collection_keyword(query_lower):
+            layers = match_feature_layers(query, available, min_words=2)
+            if not layers:
+                logger.info(" FEATURE LAYER ROUTE skipped: one-word layer name")
+                return None
+        location = await self._detect_location(query, query_lower)
+        logger.info(f" FEATURE LAYER ROUTE -> feature_search (layers: {layers})")
+        return {
+            "action_type": "feature_search",
+            "original_query": query,
+            "layers": layers,
+            "location": location,
+            "needs_stac_search": False,
+            "needs_vision_analysis": False,
+            "routing_reason": "feature_layer_match",
+        }
+
+    def _feature_route_from_llm(
+        self, query: str, classification: Dict[str, Any]
+    ) -> Optional[Dict[str, Any]]:
+        """Return a feature_search action when the LLM picked a known layer."""
+        layer = classification.get("feature_layer")
+        known = {item.layer for item in _available_feature_layers()}
+        if not isinstance(layer, str) or layer not in known:
+            return None
+        logger.info(f" LLM FEATURE ROUTE -> feature_search (layer: {layer})")
+        location = classification.get("location")
+        return {
+            "action_type": "feature_search",
+            "original_query": query,
+            "layers": [layer],
+            "location": location if classification.get("has_location") else None,
+            "needs_stac_search": False,
+            "needs_vision_analysis": False,
+            "routing_reason": "llm_feature_layer",
+        }
 
     async def _classify_query_with_llm(self, query: str) -> Dict[str, Any]:
         """
@@ -1298,6 +1528,9 @@ User asks an educational/factual question.
 
 Respond with ONLY valid JSON (no markdown):
 {{"has_collection": true/false, "collection": "matched concept or null", "has_location": true/false, "location": "place name or null"}}"""
+        classification_prompt = with_feature_layers(
+            classification_prompt, _available_feature_layers()
+        )
 
         try:
             response = await self._llm_client._llm.chat(

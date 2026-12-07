@@ -2,6 +2,7 @@
 // Licensed under the MIT license.
 
 import axios, { AxiosInstance, AxiosResponse, AxiosError } from 'axios';
+import type { FeatureCollectionData } from '../components/map/featureLayer';
 
 import { authenticatedFetch, getApiKey } from './authHelper';
 import type { Bbox } from '../components/dashboard/lib/bbox';
@@ -330,6 +331,15 @@ class ApiService {
   async getDashboardCollections(): Promise<DashboardCatalog> {
     if (!this.api) throw new Error('API service not initialized');
     const response = await this.api.get<DashboardCatalog>('/api/dashboard/collections');
+    return response.data;
+  }
+
+  /** Next page of a feature search, from the `next` cursor of `map_data`. */
+  async searchFeatures(cursor: string): Promise<FeatureCollectionData> {
+    if (!this.api) throw new Error('API service not initialized');
+    const response = await this.api.post<FeatureCollectionData>('/api/features/search', {
+      cursor,
+    });
     return response.data;
   }
 
@@ -1021,6 +1031,10 @@ export async function sendTerrainChatMessage(
     screenshot,
     radiusKm
   );
+}
+
+export async function searchFeatures(cursor: string): Promise<FeatureCollectionData> {
+  return apiService.searchFeatures(cursor);
 }
 
 export async function clearTerrainSession(sessionId: string): Promise<boolean> {
